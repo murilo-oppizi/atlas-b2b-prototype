@@ -1,5 +1,5 @@
-import { IconCheck, IconX } from "@tabler/icons-react"
-import { useEffect, useReducer, useRef } from "react"
+import { IconArrowUp, IconCheck, IconLoader2, IconPaperclip, IconX } from "@tabler/icons-react"
+import { useEffect, useReducer, useRef, useState } from "react"
 
 import { Attachment } from "@/components/ui/attachment"
 import { Bubble } from "@/components/ui/bubble"
@@ -9,9 +9,9 @@ import type { Msg } from "@/lib/atlas"
 import { cn } from "@/lib/utils"
 
 /** "target-accounts-q1.csv · 50 rows" is a file name and what it holds. */
-function FileChip({ file, action }: { file: string; action?: React.ReactNode }) {
+export function FileChip({ file, action, className }: { file: string; action?: React.ReactNode; className?: string }) {
   const [name, meta] = file.split(" · ")
-  return <Attachment name={name} meta={meta} action={action} />
+  return <Attachment name={name} meta={meta} action={action} className={className} />
 }
 
 /*
@@ -43,7 +43,89 @@ function Ago({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{agoText(at)}</time>
 }
 
-function MsgView({ m }: { m: Msg }) {
+/*
+ * Atlas's answers are written out word by word, as an assistant's answers are, and only when
+ * they arrive: a message is "live" if it came into a thread by itself (or with its marker), and
+ * "still" if it came with a whole conversation, as after a jump on the prototype strip. The
+ * choice is made once, the first time a thread shows the message.
+ */
+const LIVE = new WeakMap<Msg, boolean>()
+const WRITTEN = new WeakSet<Msg>()
+const PROGRESS = new WeakMap<Msg, number>()
+const IDS = new WeakMap<Msg, number>()
+let lastId = 0
+function idOf(m: Msg) {
+  let id = IDS.get(m)
+  if (id === undefined) IDS.set(m, (id = ++lastId))
+  return id
+}
+
+const WORD_MS = 45
+const noMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+/** The first `n` words of `text`, each fading in as it arrives. */
+function Words({ text, n }: { text: string; n: number }) {
+  return text
+    .split(" ")
+    .slice(0, n)
+    .map((word, i) => (
+      <span key={i} className="word-in">
+        {word}{" "}
+      </span>
+    ))
+}
+
+type AtlasMsg = Extract<Msg, { k: "a" }>
+
+/** Atlas's answer, with as many of its words as have been written so far. */
+function AtlasText({ m, onWritten }: { m: AtlasMsg; onWritten: () => void }) {
+  const parts = [...m.p, ...(m.list ?? [])]
+  const sizes = parts.map((part) => part.split(" ").length)
+  const total = sizes.reduce((a, b) => a + b, 0)
+  // Decided when the message is first drawn, and kept: it stays a row of words to the end.
+  const [live] = useState(() => LIVE.get(m) === true && !WRITTEN.has(m) && !noMotion())
+  // A thread that is left and opened again goes on from the word it had reached.
+  const [shown, setShown] = useState(() => (live ? (PROGRESS.get(m) ?? 0) : total))
+  const done = shown >= total
+
+  useEffect(() => {
+    if (!live || done) return
+    const id = setInterval(() => setShown((n) => Math.min(total, n + 1)), WORD_MS)
+    return () => clearInterval(id)
+  }, [live, done, total])
+
+  useEffect(() => {
+    if (!live) return
+    PROGRESS.set(m, shown)
+    if (done) {
+      WRITTEN.add(m)
+      onWritten()
+    }
+  }, [shown, done, live, m, onWritten])
+
+  // How many words of each part are out: the parts fill one after the other.
+  let left = shown
+  const out = sizes.map((size) => {
+    const n = Math.min(size, left)
+    left -= n
+    return n
+  })
+  const items = m.list ?? []
+  const listOut = out.slice(m.p.length)
+
+  return (
+    <>
+      {m.p.map((p, i) => out[i] > 0 && <p key={i}>{live ? <Words text={p} n={out[i]} /> : p}</p>)}
+      {items.length > 0 && listOut[0] > 0 && (
+        <ul className="list-disc pl-5">
+          {items.map((li, i) => listOut[i] > 0 && <li key={i}>{live ? <Words text={li} n={listOut[i]} /> : li}</li>)}
+        </ul>
+      )}
+    </>
+  )
+}
+
+function MsgView({ m, onWritten }: { m: Msg; onWritten: () => void }) {
   const time = <Ago at={sentAt(m)} />
   if (m.k === "u")
     return (
@@ -60,22 +142,13 @@ function MsgView({ m }: { m: Msg }) {
     )
   if (m.k === "n") return <p className="text-muted-foreground text-xs">{m.text}</p>
   return (
-    <Bubble variant="ghost" className="fade-rise" time={time}>
-      {m.p.map((p, i) => (
-        <p key={i}>{p}</p>
-      ))}
-      {m.list && (
-        <ul className="list-disc pl-5">
-          {m.list.map((li, i) => (
-            <li key={i}>{li}</li>
-          ))}
-        </ul>
-      )}
+    <Bubble variant="ghost" className={LIVE.get(m) ? undefined : "fade-rise"} time={time}>
+      <AtlasText m={m} onWritten={onWritten} />
     </Bubble>
   )
 }
 
-/** The conversation. It stays scrolled to its last message. */
+/** The conversation. It stays scrolled to its last message, also while one is being written. */
 export function Thread({
   msgs,
   think,
@@ -83,30 +156,146 @@ export function Thread({
   className,
 }: {
   msgs: Msg[]
-  think: boolean
+  /** Atlas is working: true for "Thinking...", or the step it is on, shown as a marker with a spinner. */
+  think: boolean | string
   /** What follows the last message: the card that asks for the go. */
   children?: React.ReactNode
   className?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const tail = !!children
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+
+  // Decide, once, how each message that is new to a thread comes in. Safe to run on every
+  // render: a message that has its answer is skipped.
+  const fresh = msgs.filter((m) => !LIVE.has(m))
+  for (const m of fresh) LIVE.set(m, m.k === "a" && fresh.length <= 2)
+
+  // The card that asks for the go waits for the sentence above it to be written.
+  const writing = msgs.some((m) => LIVE.get(m) && !WRITTEN.has(m)) && !noMotion()
+  const tail = !!children && !writing
+
+  const last = msgs[msgs.length - 1]
+  const asking = tail && last?.k === "a" ? last : null
+  const head = asking ? msgs.slice(0, -1) : msgs
+
+  // Markers in a row are kept together; the step that is running now is the last line of that list.
+  const groups: (Msg | Msg[])[] = []
+  for (const m of head) {
+    const prev = groups[groups.length - 1]
+    if (m.k === "done" && Array.isArray(prev)) prev.push(m)
+    else groups.push(m.k === "done" ? [m] : m)
+  }
+  const tailGroup = groups[groups.length - 1]
+  const lastGroup = Array.isArray(tailGroup) && !asking ? tailGroup : null
+  const running = typeof think === "string" && (
+    // The same line as a finished step, with a spinner where the check will be. Its numbers change
+    // many times a second, so it is not read out; the finished step is.
+    <Marker
+      key="running"
+      icon={<IconLoader2 className="animate-spin" />}
+      className={cn("tabular-nums", !lastGroup && "not-first:mt-3")}
+      aria-live="off"
+    >
+      {think}
+    </Marker>
+  )
+
   useEffect(() => {
     const el = box.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [msgs.length, think, tail])
+  }, [msgs.length, !!think, tail])
+
+  // While an answer is written the thread grows a word at a time: follow it.
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const watch = new MutationObserver(() => (el.scrollTop = el.scrollHeight))
+    watch.observe(el, { childList: true, subtree: true })
+    return () => watch.disconnect()
+  }, [])
 
   return (
     <div
       ref={box}
-      className={cn("quiet-scrollbar flex min-h-0 w-full flex-1 flex-col gap-6 overflow-y-auto", className)}
+      className={cn("quiet-scrollbar flex min-h-0 w-full flex-1 flex-col gap-6 overflow-y-auto pb-5", className)}
       aria-live="polite"
     >
-      {msgs.map((m, i) => (
-        <MsgView key={i} m={m} />
-      ))}
-      {think && <p className="think-blink text-muted-foreground text-sm">Atlas is writing…</p>}
-      {children}
+      {groups.map((g) =>
+        Array.isArray(g) ? (
+          // Markers that follow each other are one list: the history of what was done, step by step.
+          // The message above shows its time in the space over the list, on the same left edge, so
+          // that space is 36px, as it is over a card: the time then has 16px under it, not 4.
+          <div key={"g" + idOf(g[0])} className="flex shrink-0 flex-col gap-2.5 not-first:mt-3">
+            {g.map((m) => (
+              <MsgView key={idOf(m)} m={m} onWritten={redraw} />
+            ))}
+            {g === lastGroup && running}
+          </div>
+        ) : (
+          <MsgView key={idOf(g)} m={g} onWritten={redraw} />
+        )
+      )}
+      {!lastGroup && running}
+      {asking && (
+        // Atlas's last answer and the card that comes with it are one turn. The time belongs to
+        // the message, so it shows under the text; the wider gap leaves it 16px above the card.
+        <div className="flex shrink-0 flex-col gap-9">
+          <MsgView key={idOf(asking)} m={asking} onWritten={redraw} />
+          {children}
+        </div>
+      )}
+      {think === true && <p className="think-blink text-muted-foreground shrink-0 text-sm">Thinking...</p>}
+      {tail && !asking && children}
     </div>
+  )
+}
+
+/**
+ * Attaches a file to the message: a Ghost icon button beside Send, the same size. It is in the
+ * field for the whole conversation, since a client may send their list with any message, not
+ * only when Atlas asks for it. It opens the system's file picker.
+ */
+export function AttachButton({ size, onPick }: { size: "icon-sm" | "icon-xs"; onPick: (name: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept=".csv,.xlsx,.xls,.txt"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) onPick(file.name)
+          // The same file can be picked again after it was removed.
+          event.target.value = ""
+        }}
+      />
+      <Button
+        variant="ghost"
+        size={size}
+        className="text-muted-foreground hover:text-foreground"
+        aria-label="Attach a file"
+        title="Attach a file"
+        onClick={() => input.current?.click()}
+      >
+        <IconPaperclip />
+      </Button>
+    </>
+  )
+}
+
+/** Send: filled with the primary colour once there is something to send, muted before. */
+export function SendButton({ size, ready, onClick }: { size: "icon-sm" | "icon-xs"; ready: boolean; onClick: () => void }) {
+  return (
+    <Button
+      size={size}
+      aria-label="Send"
+      onClick={onClick}
+      className={ready ? undefined : "bg-muted text-muted-foreground hover:bg-muted"}
+    >
+      <IconArrowUp />
+    </Button>
   )
 }
 
@@ -116,7 +305,9 @@ export function Composer({
   value,
   placeholder,
   file,
-  onNoFile,
+  onRemoveFile,
+  suggestion,
+  onAttach,
   onChange,
   onSend,
 }: {
@@ -124,30 +315,42 @@ export function Composer({
   value: string
   placeholder: string
   file?: string | null
-  /** With a file attached: the way out for someone who has no list. */
-  onNoFile?: () => void
+  /** Takes the attached file off the message. */
+  onRemoveFile?: () => void
+  /** A ready-made answer, offered as a small button above the field. */
+  suggestion?: { label: string; onClick: () => void }
+  /** Attaches a file to the message. The button is there whenever a file can be taken. */
+  onAttach?: (name: string) => void
   onChange: (value: string) => void
   onSend: () => void
 }) {
   return (
+    <div className="flex w-full shrink-0 flex-col items-start gap-2">
+      {suggestion && (
+        <Button variant="outline" size="xs" className="fade-rise rounded-full" onClick={suggestion.onClick}>
+          {suggestion.label}
+        </Button>
+      )}
     <div
       className={cn(
-        "bg-outline-bg border-input flex w-full shrink-0 flex-col gap-2 rounded-md border px-3 py-2 shadow-xs",
+        "bg-outline-bg border-input flex w-full shrink-0 flex-col gap-2 rounded-md border py-1.5 pr-1.5 pl-3 shadow-xs",
         "transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:shadow-[var(--ds-shadow-xs),var(--ds-focus-default)]"
       )}
     >
       {file && (
         <FileChip
+          className="mt-0.5"
           file={file}
           action={
-            onNoFile && (
-              <Button variant="ghost" size="2xs" onClick={onNoFile}>
-                I have no list
+            onRemoveFile && (
+              <Button variant="ghost" size="icon-2xs" aria-label="Remove file" onClick={onRemoveFile}>
+                <IconX />
               </Button>
             )
           }
         />
       )}
+      <div className="flex items-center gap-1">
       <input
         type="text"
         data-field={field}
@@ -161,8 +364,13 @@ export function Composer({
             onSend()
           }
         }}
-        className="placeholder:text-muted-foreground h-[18px] w-full bg-transparent text-sm outline-none"
+        className="placeholder:text-muted-foreground h-7 min-w-0 flex-1 bg-transparent text-sm outline-none"
       />
+        {/* On the field's own line: attach a file, in Ghost, then send, both 28px. */}
+        {onAttach && <AttachButton size="icon-xs" onPick={onAttach} />}
+        <SendButton size="icon-xs" ready={!!value.trim() || !!file} onClick={onSend} />
+      </div>
+    </div>
     </div>
   )
 }

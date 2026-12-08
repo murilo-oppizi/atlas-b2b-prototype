@@ -1,4 +1,7 @@
-import { IconBuilding, IconChartBar, IconSend, IconTargetArrow } from "@tabler/icons-react"
+import { IconBuilding, IconChartBar, IconTargetArrow, IconX } from "@tabler/icons-react"
+
+import { AttachButton, FileChip, SendButton } from "@/components/atlas/chat"
+import { Button } from "@/components/ui/button"
 
 import { IDEAS } from "@/lib/atlas"
 import { cn } from "@/lib/utils"
@@ -6,7 +9,7 @@ import { cn } from "@/lib/utils"
 const ICONS = { target: IconTargetArrow, chart: IconChartBar, building: IconBuilding }
 
 /** The Oppizi bird on its tile. Decoration: it plays once when the screen opens. */
-function Mark() {
+export function Mark() {
   return (
     <div className="atlas-mark" aria-hidden="true">
       <span className="ping" />
@@ -38,16 +41,22 @@ function Mark() {
 /** The start of Atlas B2B: one question, one field, three ideas. */
 export function Start({
   value,
+  file,
+  onRemoveFile,
+  onAttach,
   onChange,
   onSend,
   onIdea,
 }: {
   value: string
+  file: string | null
+  onRemoveFile: () => void
+  onAttach: (name: string) => void
   onChange: (value: string) => void
   onSend: () => void
   onIdea: (text: string) => void
 }) {
-  const ready = !!value.trim()
+  const ready = !!value.trim() || !!file
   return (
     <div className="bg-canvas quiet-scrollbar flex min-w-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-12 pb-[9vh]">
       <div className="m-auto w-full max-w-[640px] text-center">
@@ -63,6 +72,18 @@ export function Start({
             "transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:shadow-[var(--ds-shadow-sm),var(--ds-focus-default)]"
           )}
         >
+          {file && (
+            <div className="px-4 pt-4">
+              <FileChip
+                file={file}
+                action={
+                  <Button variant="ghost" size="icon-2xs" aria-label="Remove file" onClick={onRemoveFile}>
+                    <IconX />
+                  </Button>
+                }
+              />
+            </div>
+          )}
           <textarea
             data-field="c"
             rows={2}
@@ -78,20 +99,10 @@ export function Start({
             }}
             className="placeholder:text-muted-foreground block min-h-[88px] w-full resize-none bg-transparent px-4 pt-4 pb-1 text-base outline-none"
           />
-          <div className="flex items-center justify-end p-2">
-            <button
-              type="button"
-              onClick={onSend}
-              aria-label="Send"
-              className={cn(
-                "focus-ring flex size-8 shrink-0 items-center justify-center rounded-md transition-colors active:opacity-60",
-                ready
-                  ? "bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--ds-action-primary),white_10%)]"
-                  : "bg-muted text-muted-foreground"
-              )}
-            >
-              <IconSend className="size-4" />
-            </button>
+          {/* Attach a file, in Ghost, then send: the same size, on one line. */}
+          <div className="flex items-center justify-end gap-1 p-2">
+            <AttachButton size="icon-sm" onPick={onAttach} />
+            <SendButton size="icon-sm" ready={ready} onClick={onSend} />
           </div>
         </div>
 

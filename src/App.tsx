@@ -11,7 +11,7 @@ import { PrototypeStrip } from "@/components/prototype-strip"
 import { Header } from "@/components/shell/header"
 import { Sidebar } from "@/components/shell/sidebar"
 import { Toaster, toast } from "@/components/ui/toast"
-import { Atlas, clientPlan, num, tokNow } from "@/lib/atlas"
+import { Atlas, clientPlan, num, tokNow, buildTxt } from "@/lib/atlas"
 
 /** The engine of the prototype, and a way to draw the page again each time its state changes. */
 function useAtlas() {
@@ -19,7 +19,11 @@ function useAtlas() {
   const focus = useRef<string | null>(null)
   const engine = useRef<Atlas | null>(null)
   if (!engine.current) {
-    engine.current = new Atlas({ draw, toast, focus: (field) => (focus.current = field) })
+    engine.current = new Atlas({
+      draw,
+      toast,
+      focus: (field) => (focus.current = field),
+    })
   }
   const atlas = engine.current
 
@@ -87,6 +91,7 @@ export default function App() {
             ) : page === "aud" && st.au ? (
               <AudiencePage
                 a={st.au}
+                history={c.msgs}
                 onAct={act}
                 onName={(value) => atlas.setName(value)}
                 onSearch={(value) => atlas.setSearch(value)}
@@ -95,29 +100,48 @@ export default function App() {
             ) : !c.msgs.length ? (
               <Start
                 value={c.comp}
+                file={c.file}
+                onRemoveFile={() => act("rmfile")}
+                onAttach={(name) => atlas.dropFile(name)}
                 onChange={(value) => atlas.setComp("c", value)}
                 onSend={() => act("send:c")}
                 onIdea={(text) => act("fill:" + text)}
               />
             ) : (
               <div className="flex min-h-0 flex-1 max-[760px]:flex-col max-[760px]:overflow-y-auto">
-                <div className="bg-background flex min-h-0 min-w-0 flex-1 flex-col items-center px-8 pt-8 pb-6 max-[760px]:px-4">
-                  <div className="flex min-h-0 w-full max-w-[720px] flex-1 flex-col gap-4">
-                    <Thread msgs={c.msgs} think={c.think} className="pr-2">
-                      {c.perm && <GoCard st={st} onAct={act} />}
-                    </Thread>
-                    <Composer
-                      field="c"
-                      value={c.comp}
-                      placeholder="Reply to Atlas…"
-                      file={c.file}
-                      onNoFile={c.q === 2 ? () => act("nofile") : undefined}
-                      onChange={(value) => atlas.setComp("c", value)}
-                      onSend={() => act("send:c")}
-                    />
-                  </div>
+                {/* Atlas: one column, 440px wide, on the left for the whole flow. What it makes is on the right. */}
+                <div className="bg-background flex min-h-0 w-[440px] shrink-0 flex-col gap-4 border-r p-6 max-[1000px]:w-auto max-[1000px]:flex-1 max-[1000px]:border-r-0 max-[760px]:p-4">
+                  <Thread
+                    // When the audience is ready Atlas says so here, in the message that opens its page's thread too.
+                    msgs={c.phase === "done" && st.au ? [...c.msgs, ...st.au.dock] : c.msgs}
+                    think={c.phase === "building" ? buildTxt(c) : c.think} className="-mr-2 w-[calc(100%+0.5rem)] pr-2">
+                    {c.perm && <GoCard st={st} onAct={act} />}
+                  </Thread>
+                  <Composer
+                    field="c"
+                    value={c.comp}
+                    placeholder="Reply to Atlas…"
+                    file={c.file}
+                    onRemoveFile={() => act("rmfile")}
+                    // For the whole conversation, until the plan is put to the client.
+                    onAttach={c.phase === "chat" && !c.perm ? (name) => atlas.dropFile(name) : undefined}
+                    suggestion={
+                      c.q === 2 && c.phase === "chat" && !c.think && !c.perm
+                        ? {
+                            label: "I have no list",
+                            onClick: () => act("nofile"),
+                          }
+                        : undefined
+                    }
+                    onChange={(value) => atlas.setComp("c", value)}
+                    onSend={() => act("send:c")}
+                  />
                 </div>
-                {c.phase === "building" ? <BuildingPanel c={c} /> : <PlanPanel rows={clientPlan(c)} step={0} />}
+                {c.phase === "chat" ? (
+                  <PlanPanel rows={clientPlan(c)} step={0} />
+                ) : (
+                  <BuildingPanel c={c} au={c.phase === "done" ? st.au : null} onAct={act} />
+                )}
               </div>
             )}
           </main>

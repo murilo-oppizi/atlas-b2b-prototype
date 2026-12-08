@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useRef } from "react"
+
+import { GRID_COLS, squaresOf, type Cell } from "@/lib/atlas"
+
+/*
+ * The matching while an audience is built: a grid of squares, as in JP's prototype, with three
+ * moments.
+ *
+ *   Before  only outlines. A square appears for each person as they are found.
+ *   During  each square takes its colour when its person is checked, from the first to the last.
+ *   After   the squares move into three blocks: home, then office, then no letter.
+ *
+ * The grid never has more than 640 squares (32 by 20). Up to 640 people a square is a person;
+ * above that it stands for a round number of them (see perSquare), so the box keeps its size and
+ * the whole audience is always in view. The line under the legend says what a square stands for.
+ *
+ * It is drawn on a canvas: at the end several hundred squares move at once.
+ */
+
+const num = (n: number) => n.toLocaleString("en-US")
+const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0) + "%"
+
+const KINDS: { k: Cell; label: string }[] = [
+  { k: "h", label: "Matched: home" },
+  { k: "o", label: "Not matched: office" },
+  { k: "x", label: "No letter" },
+]
+
+/** Home, then office, then no letter: the order of the blocks at the end. */
+const RANK: Record<Cell, number> = { h: 0, o: 1, x: 2 }
+const GAP = 0.26 // of a cell's pitch
+const MOVE_MS = 900
+const SPREAD_MS = 1100
+
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+
+export function Matching({
+  cells,
+  found,
+  done,
+  sorted,
+  label,
+}: {
+  /** Every person's answer, in the order they are checked. */
+  cells: Cell[]
+  /** How many people are found so far: that many have a square. */
+  found: number
+  /** How many have their answer. */
+  done: number
+  /** The matching has ended: the squares gather by answer. */
+  sorted: boolean
+  label: string
+}) {
+  const { per, kinds } = useMemo(() => squaresOf(cells), [cells])
+  const rows = Math.ceil(kinds.length / GRID_COLS)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const probe = useRef<HTMLSpanElement>(null)
+  const now = useRef({ shown: 0, done: 0, sorted: false })
+  now.current = {
+    shown: Math.min(kinds.length, Math.ceil(found / per)),
+    done: done >= cells.length ? kinds.length : Math.floor(done / per),
+    sorted,
+  }
+
+  useEffect(() => {
+    const cv = canvas.current
+    const ctx = cv?.getContext("2d")
+    if (!cv || !ctx) return
+    const n = kinds.length
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    // Where each square goes at the end: its place among the squares with the same answer.
+    const target = new Uint16Array(n)
+    kinds
+      .map((k, i) => [RANK[k], i])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .forEach(([, i], place) => (target[i] = place))
+
+    const seen = new Float32Array(n) // 0 to 1: the square has appeared
+    const set = new Float32Array(n) // 0 to 1: the square has settled on its answer
+    let sortedAt = 0
+    let colours = ["#000", "#888", "#888", "#ccc"]
+    let coloursAt = -1e9
+    let last = performance.now()
+    let id = 0
+
+    const frame = (t: number) => {
+      id = requestAnimationFrame(frame)
+      const dt = Math.min(0.1, (t - last) / 1000)
+      last = t
+      const s = now.current
+
+      // The colours are the legend's, read from the page so that they follow the theme.
+      if (t - coloursAt > 400 && probe.current) {
+        coloursAt = t
+        colours = [...probe.current.children].map((el) => getComputedStyle(el).backgroundColor)
+      }
+      const [home, office, none, line] = colours
+
+      const dpr = window.devicePixelRatio || 1
+      const w = cv.clientWidth
+      const pitch = w / GRID_COLS
+      const h = pitch * rows
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr)
+        cv.height = Math.round(h * dpr)
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, w, h)
+      const size = pitch * (1 - GAP)
+      const pad = (pitch - size) / 2
+      const r = Math.min(2, size / 4)
+
+      if (s.sorted && !sortedAt) sortedAt = t
+      if (!s.sorted) sortedAt = 0
+      for (let i = 0; i < n; i++) {
+        const shown = i < s.shown
+        const settled = i < s.done
+        seen[i] += ((shown ? 1 : 0) - seen[i]) * Math.min(1, dt * 12)
+        set[i] += ((settled ? 1 : 0) - set[i]) * Math.min(1, dt * 9)
+        if (seen[i] < 0.01) continue
+
+        // Its place: where it was checked, or on the way to its block.
+        let col = i % GRID_COLS
+        let row = Math.floor(i / GRID_COLS)
+        if (sortedAt) {
+          const to = target[i]
+          const wait = (to / n) * SPREAD_MS
+          const p = still ? 1 : ease(Math.max(0, Math.min(1, (t - sortedAt - wait) / MOVE_MS)))
+          col += ((to % GRID_COLS) - col) * p
+          row += (Math.floor(to / GRID_COLS) - row) * p
+        }
+        const x = col * pitch + pad
+        const y = row * pitch + pad
+
+        const box = (inset: number) => {
+          ctx.beginPath()
+          ctx.roundRect(x + inset, y + inset, size - 2 * inset, size - 2 * inset, r)
+        }
+        // The outline of a square that has no answer yet.
+        if (set[i] < 0.99) {
+          ctx.globalAlpha = seen[i] * (1 - set[i])
+          ctx.strokeStyle = line
+          ctx.lineWidth = 1
+          box(0.5)
+          ctx.stroke()
+        }
+        // Its answer.
+        if (set[i] > 0.01) {
+          ctx.globalAlpha = seen[i] * set[i]
+          if (kinds[i] === "x") {
+            ctx.strokeStyle = none
+            ctx.lineWidth = 1
+            box(0.5)
+            ctx.stroke()
+          } else {
+            ctx.fillStyle = kinds[i] === "h" ? home : office
+            box(0)
+            ctx.fill()
+          }
+        }
+      }
+      ctx.globalAlpha = 1
+    }
+    id = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(id)
+  }, [kinds, rows])
+
+  const t = { h: 0, o: 0, x: 0 }
+  for (let i = 0; i < done; i++) t[cells[i]]++
+  return (
+    <div className="mt-3 flex flex-col gap-3 font-normal">
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={label}
+        className="block w-full"
+        style={{ aspectRatio: `${GRID_COLS} / ${rows}` }}
+      />
+      {/* Never shown: the canvas reads its four colours from these. */}
+      <span ref={probe} hidden>
+        <i className="match-key h" />
+        <i className="match-key o" />
+        <i className="bg-muted-foreground" />
+        <i className="bg-border" />
+      </span>
+      <dl className="flex flex-col text-xs">
+        {KINDS.map(({ k, label }) => (
+          <div key={k} className="flex items-center gap-1.5 border-b py-1.5">
+            <i className={"match-key " + k} />
+            <dt className="flex-1">{label}</dt>
+            {/* Before the matching starts the legend only names the colours. */}
+            {done > 0 && (
+              <>
+                <dd className="font-medium tabular-nums">{num(t[k])}</dd>
+                <dd className="text-muted-foreground w-9 text-right tabular-nums">{pct(t[k], done)}</dd>
+              </>
+            )}
+          </div>
+        ))}
+        <div className="text-muted-foreground pt-1.5">
+          1 square = {per === 1 ? "1 person" : num(per) + " people"}
+        </div>
+      </dl>
+    </div>
+  )
+}

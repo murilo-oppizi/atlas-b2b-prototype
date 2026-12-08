@@ -6,9 +6,17 @@ import { cn } from "@/lib/utils"
  * A hovered row is filled with neutral/muted. The library has no selected row; a ticked row
  * keeps the hover fill, beside its ticked checkbox.
  */
-export function Table({ className, children }: { className?: string; children: React.ReactNode }) {
+export function Table({
+  className,
+  style,
+  children,
+}: {
+  className?: string
+  style?: React.CSSProperties
+  children: React.ReactNode
+}) {
   return (
-    <div className={cn("shrink-0 overflow-x-auto rounded-md border", className)}>
+    <div className={cn("shrink-0 overflow-x-auto rounded-md border", className)} style={style}>
       <table className="w-full border-collapse text-left text-sm">{children}</table>
     </div>
   )
@@ -25,9 +33,11 @@ export function TBody({ children }: { children: React.ReactNode }) {
 export function TR({
   selected,
   onClick,
+  className,
   children,
 }: {
   selected?: boolean
+  className?: string
   /** The whole row opens something. */
   onClick?: () => void
   children: React.ReactNode
@@ -36,7 +46,7 @@ export function TR({
     <tr
       onClick={onClick}
       aria-selected={selected || undefined}
-      className={cn("border-b transition-colors [tbody>&]:hover:bg-muted", selected && "bg-muted", onClick && "cursor-pointer")}
+      className={cn("border-b transition-colors [tbody>&]:hover:bg-muted", selected && "bg-muted", onClick && "cursor-pointer", className)}
     >
       {children}
     </tr>

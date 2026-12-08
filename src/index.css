@@ -198,7 +198,18 @@
 }
 
 
-/* "Atlas is writing…": a slow blink. */
+/* A word of Atlas's answer as it is written. */
+@keyframes word-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.word-in {
+  animation: word-in 0.35s ease-out both;
+}
+
+/* "Thinking...": a slow blink. */
 @keyframes think-blink {
   0%,
   100% {
@@ -345,52 +356,27 @@
 }
 
 /* ---------------------------------------------------------------------------
-   One square per person while the audience is built. Not a library component;
+   The swatches beside the three answers of the matching. Not a library component;
    built from the library's tokens.
    --------------------------------------------------------------------------- */
-.match-grid {
-  display: grid;
-  grid-template-columns: repeat(34, 8px);
-  gap: 3px;
-}
-
-.match-grid i,
-.match-key {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--ds-radius-xs);
-  background: var(--ds-neutral-muted);
-  box-shadow: inset 0 0 0 1px var(--ds-interaction-border);
-}
-
 .match-key {
   display: inline-block;
   width: 10px;
   height: 10px;
+  flex-shrink: 0;
+  border-radius: var(--ds-radius-xs);
 }
 
-.match-grid i.h,
 .match-key.h {
-  background: var(--ds-surface-foreground);
-  box-shadow: none;
+  background: var(--ds-action-primary);
 }
 
-.match-grid i.o,
 .match-key.o {
   background: var(--ds-interaction-ring);
-  box-shadow: none;
 }
 
-.match-grid i.x,
 .match-key.x {
-  background: transparent;
   box-shadow: inset 0 0 0 1px var(--ds-neutral-muted-foreground);
-}
-
-.match-grid i.r,
-.match-key.r {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--ds-action-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -398,5 +384,103 @@
   .think-blink,
   .atlas-mark * {
     animation: none !important;
+  }
+}
+
+/*
+ * The plan: the rows the last answer filled are shaded in grey, one after the other, and their value
+ * comes in. The shade arrives a tone darker, settles slowly, and stays until the next answer.
+ * Neutral tones only: a brand or red shade here could be read as an error.
+ */
+.plan-row {
+  position: relative;
+  isolation: isolate;
+  --plan-peak: var(--ds-interaction-border);
+  --plan-rest: var(--ds-neutral-accent);
+}
+/* On the dark canvas the accent tone is far too bright: the same two steps above the canvas, as in light. */
+[data-theme="dark"] .plan-row {
+  --plan-peak: var(--ds-neutral-muted);
+  --plan-rest: var(--ds-tw-slate-900);
+}
+.plan-row.is-fresh::before {
+  content: "";
+  position: absolute;
+  inset: 3px -10px;
+  z-index: -1;
+  border-radius: 8px;
+  background: var(--plan-rest);
+  animation: plan-flash 3.2s ease-out var(--plan-delay, 0ms) both;
+  pointer-events: none;
+}
+.plan-row.is-fresh .plan-value {
+  animation: plan-in 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) var(--plan-delay, 0ms) both;
+}
+@keyframes plan-flash {
+  0% { opacity: 0; background: var(--plan-peak); }
+  12% { opacity: 1; background: var(--plan-peak); }
+  50% { opacity: 1; background: var(--plan-peak); }
+  100% { opacity: 1; background: var(--plan-rest); }
+}
+@keyframes plan-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-row.is-fresh::before,
+  .plan-row.is-fresh .plan-value {
+    animation: none;
+  }
+}
+
+/*
+ * The audience page while Atlas prepares it. There is no placeholder: the page assembles itself.
+ * Each part comes into focus from a blur as it arrives (after Magic UI's Blur Fade: 6 to 8px of
+ * blur, a few pixels of travel, a soft ease-out), the rows of the table come one at a time, and
+ * the title has a light passing over it, as the "thinking" text of AI products does.
+ */
+.blur-in {
+  animation: blur-in 0.7s var(--ease-out-soft) both;
+}
+@keyframes blur-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(8px);
+  }
+}
+.row-in > td {
+  animation: row-in 0.6s var(--ease-out-soft) both;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(6px);
+  }
+}
+.text-shimmer {
+  --shimmer-rest: var(--ds-neutral-muted-foreground);
+  --shimmer-peak: color-mix(in srgb, var(--ds-neutral-muted-foreground) 35%, transparent);
+  color: transparent;
+  background: linear-gradient(100deg, var(--shimmer-rest) 30%, var(--shimmer-peak) 50%, var(--shimmer-rest) 70%) 100% 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: text-shimmer 2.4s linear infinite;
+}
+@keyframes text-shimmer {
+  to {
+    background-position: 0% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blur-in,
+  .row-in > td {
+    animation: none;
+  }
+  .text-shimmer {
+    animation: none;
+    color: var(--ds-neutral-muted-foreground);
+    background: none;
   }
 }

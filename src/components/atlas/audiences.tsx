@@ -214,6 +214,11 @@ export function AudiencesPage({ st, onAct }: { st: State; onAct: (action: string
                               ) : (
                                 <span className="min-w-0 truncate">{row.name}</span>
                               )}
+                              {row.id === "atlas" && au && !au.saved && (
+                                <Badge variant="outline" className="text-muted-foreground font-normal">
+                                  Unsaved changes
+                                </Badge>
+                              )}
                               {building && (
                                 <Badge variant="outline" className="text-muted-foreground font-normal">
                                   <IconLoader2 className="size-3 animate-spin" />

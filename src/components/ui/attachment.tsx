@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * Attachment from the library, size Xs, horizontal: a card with a 28px media tile, the file's
- * name and one line about it. `action` takes the place of the library's remove button.
+ * name and one line about it. `action` is the slot of the library's remove button.
  */
 export function Attachment({
   name,

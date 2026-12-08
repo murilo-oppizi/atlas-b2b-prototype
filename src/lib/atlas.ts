@@ -16,7 +16,7 @@ export const SC: Record<
     n: 612,
     home: 210,
     out: 4,
-    est: "550 to 700 people",
+    est: "~620 people",
     tok: 620,
     lvl: "Director, VP, C-level",
     words: "from director to C-level",
@@ -25,7 +25,7 @@ export const SC: Record<
     n: 258,
     home: 88,
     out: 2,
-    est: "230 to 290 people",
+    est: "~260 people",
     tok: 260,
     lvl: "VP, C-level",
     words: "VPs and C-level",
@@ -180,11 +180,16 @@ export type Client = {
   tokens: number
   tok0: number
   prog: number
+  /** The matching has ended and the squares are sorting themselves, just before the audience shows. */
+  sort: boolean
   told: boolean
   none: boolean
+  /** A list of companies was sent before Atlas asked for one: it does not ask. */
+  list: boolean
 }
 
-export type Level = "all" | "d" | "v" | "c"
+/** The filter above the people: everyone, or those whose letter goes home, to the office, or nowhere. */
+export type Level = "all" | Dest
 
 export type Audience = {
   sc: ScenarioKey
@@ -205,6 +210,10 @@ export type Audience = {
   undo: string | null
   comp: string
   dock: Msg[]
+  /** An audience is saved as soon as it is built. False after a change, until the client saves it. */
+  saved: boolean
+  /** True for a few seconds after the build ends: the page is being prepared, and shows its loading state. */
+  boot: boolean
 }
 
 export type Modal = null | "camp" | "camp2" | "tokens"
@@ -212,7 +221,7 @@ export type Modal = null | "camp" | "camp2" | "tokens"
 export type State = { acc: number; modal: Modal; au: Audience | null; c: Client }
 
 export function freshClient(): Client {
-  return { page: "atlas", q: 0, got: 0, msgs: [], think: false, comp: "", file: null, sc: "full", perm: false, phase: "chat", tokens: 4820, tok0: 4820, prog: 0, told: false, none: false }
+  return { page: "atlas", q: 0, got: 0, msgs: [], think: false, comp: "", file: null, sc: "full", perm: false, phase: "chat", tokens: 4820, tok0: 4820, prog: 0, sort: false, told: false, none: false, list: false }
 }
 
 export function fresh(): State {
@@ -233,7 +242,7 @@ export function clientPlan(c: Client): [string, string][] {
     ["Country", g > 0 ? "United States" : "…"],
     ["Estimate", g > 2 ? s.est : "…"],
     ["Search", g > 3 ? "about " + s.tok + " tokens, 1 per person found" : "…"],
-    ["Matching", g > 3 ? "no extra token, in your plan" : "…"],
+    ["Matching", g > 3 ? "no extra cost, in your plan" : "…"],
   ]
 }
 
@@ -260,6 +269,49 @@ export function order(sc: ScenarioKey): Cell[] {
     a[j] = tmp
   }
   return (ORD[s.n] = a)
+}
+
+/* ---------- the matching grid: how many people a square stands for ---------- */
+
+/** The grid never has more squares than this: 32 columns by 20 rows. */
+export const GRID = 640
+export const GRID_COLS = 32
+/** How long the squares take to sort themselves when the matching ends, before the audience shows. */
+export const SORT_MS = 3400
+
+/**
+ * People per square: 1 while everyone fits in the grid, then the next round number that makes
+ * them fit (2, 5, 10, 20, 50, 100, ...). 612 people: 1. 2,000: 5. 5,000: 10. 20,000: 50. 50,000: 100.
+ */
+export function perSquare(n: number) {
+  for (let m = 1; ; m *= 10) for (const s of [1, 2, 5]) if (n <= GRID * s * m) return s * m
+}
+
+/**
+ * The squares of the grid, in the order they are checked. With one person per square they are the
+ * people themselves. When a square stands for several, each answer gets its share of the squares
+ * (rounded so that they add up, and never zero for an answer that someone has), mixed in a fixed
+ * order.
+ */
+export function squaresOf(cells: Cell[]): { per: number; kinds: Cell[] } {
+  const per = perSquare(cells.length)
+  if (per === 1) return { per, kinds: cells }
+  const total = Math.ceil(cells.length / per)
+  const keys: Cell[] = ["h", "o", "x"]
+  const exact = keys.map((k) => cells.filter((c) => c === k).length / per)
+  const got = exact.map((e) => (e > 0 ? Math.max(1, Math.floor(e)) : 0))
+  // Hand out what rounding left over to the largest remainders; take back from the largest group if the minimums overshot.
+  const byRest = keys.map((_, i) => i).sort((a, b) => (exact[b] % 1) - (exact[a] % 1))
+  for (let i = 0; got.reduce((a, b) => a + b, 0) < total; i++) got[byRest[i % 3]]++
+  while (got.reduce((a, b) => a + b, 0) > total) got[got.indexOf(Math.max(...got))]--
+  const kinds: Cell[] = keys.flatMap((k, i) => Array<Cell>(got[i]).fill(k))
+  let x = 11
+  for (let i = kinds.length - 1; i > 0; i--) {
+    x = (Math.imul(x, 1664525) + 1013904223) | 0
+    const j = (x >>> 0) % (i + 1)
+    ;[kinds[i], kinds[j]] = [kinds[j], kinds[i]]
+  }
+  return { per, kinds }
 }
 
 /** p from 0 to 1: the first 30% finds the people, the rest matches them. */
@@ -298,7 +350,7 @@ export function num(n: number) {
 
 const COMM = { n: 74, home: 25 }
 
-export function lvlOf(t: string): Level {
+export function lvlOf(t: string): "c" | "v" | "d" {
   return /^(CMO)/.test(t) ? "c" : /^VP/.test(t) ? "v" : "d"
 }
 const isComm = (p: Person) => /Communications/.test(p.t)
@@ -307,11 +359,11 @@ function newAud(sc: ScenarioKey): Audience {
   const s = SC[sc]
   return {
     sc, view: sc, comm: false, rm: {}, pick: {}, mode: "both", q: "", lvl: "all", show: 12, name: NAME0, tok: s.n,
-    think: false, sent: false, tried: false, err: false, undo: null, comp: "Remove the communications people.",
+    think: false, sent: false, tried: false, err: false, undo: null, saved: true, boot: false, comp: "Remove the communications people.",
     dock: [
       A([
-        "Your audience is ready and saved in Audiences: " + s.n + " people at 50 companies. " + s.home + " get the letter at home, " + (s.n - s.home - s.out) + " at the office, and " + s.out + " get no letter.",
-        "Want to change it? Do it in the list, or tell me.",
+        "Your audience is ready: " + s.n + " people at 50 companies. " + s.home + " get the letter at home, " + (s.n - s.home - s.out) + " at the office, and " + s.out + " get no letter.",
+        "It is saved in Audiences. Want to change it? Do it in the list, or tell me.",
       ]),
     ],
   }
@@ -346,11 +398,12 @@ export function letters(a: Audience) {
 export function listOf(a: Audience) {
   const q = a.q.trim().toLowerCase()
   return PEOPLE.filter(
-    (p) => inAud(a, p) && (a.lvl === "all" || lvlOf(p.t) === a.lvl) && (!q || (p.n + " " + p.t + " " + p.c + " " + p.l).toLowerCase().indexOf(q) >= 0)
+    (p) => inAud(a, p) && (a.lvl === "all" || p.d === a.lvl) && (!q || (p.n + " " + p.t + " " + p.c + " " + p.l).toLowerCase().indexOf(q) >= 0)
   )
 }
 
 function snap(a: Audience) {
+  a.saved = false
   a.undo = JSON.stringify({ view: a.view, comm: a.comm, rm: a.rm })
 }
 
@@ -400,13 +453,15 @@ export const OLD: [string, number, string][] = [
 
 /* ---------- the strip above the page: where we are, where a jump lands, what comes next ---------- */
 
-export type Jump = "start" | "talk" | "go" | "build" | "aud" | "camp" | "list" | "low" | "self"
+export type Jump = "start" | "talk" | "go" | "build" | "prep" | "ready" | "aud" | "camp" | "list" | "low" | "self"
 
 export const JUMPS: [Jump, string][] = [
   ["start", "Start"],
   ["talk", "Conversation"],
   ["go", "Final go"],
   ["build", "Loading"],
+  ["prep", "Preparing"],
+  ["ready", "Ready"],
   ["aud", "Audience"],
   ["camp", "Campaign"],
   ["list", "Audiences list"],
@@ -419,7 +474,9 @@ export function whereOf(st: State): Jump {
   const camp = st.modal === "camp" || st.modal === "camp2"
   if (camp) return ACC[st.acc].own ? "self" : "camp"
   if (c.page === "audiences") return "list"
+  if (c.phase === "building" && c.sort) return "prep"
   if (c.page === "aud") return "aud"
+  if (c.phase === "done" && st.au) return "ready"
   if (c.phase === "building") return "build"
   if (c.perm) return c.tokens < SC[c.sc].tok ? "low" : "go"
   return c.msgs.length ? "talk" : "start"
@@ -430,7 +487,8 @@ function talkTo(st: State, n: number) {
   for (let i = 0; i < n; i++) {
     c.msgs.push(U(TALK[i].pre, TALK[i].file))
     c.got = TALK[i].got
-    c.msgs.push(TALK[i].say || recap("full"))
+    const say = TALK[i].say
+    c.msgs.push(say ? { ...say } : recap("full"))
   }
   c.q = n
   c.comp = n < 4 ? TALK[n].pre : ""
@@ -444,18 +502,47 @@ function started(st: State) {
   c.phase = "building"
   c.tok0 = c.tokens
   c.msgs.push(
-    { k: "done", text: "Allowed · about " + SC[c.sc].tok + " tokens" },
+    { k: "done", text: "Confirmed · ~" + SC[c.sc].tok + " tokens" },
     A("Started. I am finding the people at your 50 companies, then matching each one to a home address. You can leave this page: you will get an email when your audience is ready.")
   )
 }
 
-function ready(st: State) {
+/**
+ * The steps of the build are told in the conversation too: a marker when everyone is found,
+ * another when the homes are matched. Each is written once.
+ */
+function mark(c: Client, text: string) {
+  if (!c.msgs.some((m) => m.k === "done" && m.text === text)) c.msgs.push({ k: "done", text })
+}
+
+function markFound(c: Client) {
+  const n = SC[c.sc].n
+  mark(c, "Found " + n + " people at 50 companies")
+}
+
+/** What Atlas is doing right now, for the line under the conversation while it builds. */
+export function buildTxt(c: Client) {
+  const q = progOf(c.sc, c.prog)
+  if (c.sort) return "Preparing your audience"
+  return q.find
+    ? "Finding people · " + q.co + " of 50 companies"
+    : "Matching homes · " + q.done + " of " + SC[c.sc].n + " checked"
+}
+
+/**
+ * The audience is built. After a real build the client stays where they are: the Progress panel
+ * says it is ready and offers to open it (`open` false). A jump of the strip opens it at once.
+ */
+function ready(st: State, open = true) {
   const c = st.c
+  markFound(c)
+  mark(c, "Homes matched · " + SC[c.sc].home + " of " + SC[c.sc].n + " at home")
   c.phase = "done"
   c.prog = 1
   c.tokens = c.tok0 - SC[c.sc].n
   st.au = newAud(c.sc)
-  if (c.page !== "audiences") c.page = "aud"
+  c.sort = true
+  if (open && c.page !== "audiences") c.page = "aud"
 }
 
 /** The state a jump lands on. */
@@ -473,11 +560,27 @@ export function at(key: Jump, old: State): State {
     talkTo(st, 4)
     started(st)
     c.prog = 0.66
+    markFound(c)
+  }
+  if (key === "prep") {
+    // The end of the build, held so it can be looked at: the "Next" button of the strip shows the audience.
+    talkTo(st, 4)
+    started(st)
+    c.prog = 1
+    c.sort = true
+    markFound(c)
+    mark(c, "Homes matched · " + SC[c.sc].home + " of " + SC[c.sc].n + " at home")
+  }
+  if (key === "ready") {
+    talkTo(st, 4)
+    started(st)
+    ready(st, false)
   }
   if (key === "aud" || key === "camp" || key === "list") {
     talkTo(st, 4)
     started(st)
     ready(st)
+    if (key === "list" && st.au) st.au.saved = true
   }
   if (key === "self") {
     st.acc = ACC.length - 1
@@ -486,7 +589,7 @@ export function at(key: Jump, old: State): State {
     ready(st)
   }
   if ((key === "camp" || key === "self") && st.au) {
-    st.au.tried = st.au.sent = true
+    st.au.tried = st.au.sent = st.au.saved = true
     st.modal = "camp2"
   }
   if (key === "list") c.page = "audiences"
@@ -499,11 +602,12 @@ export function nextOf(st: State): [string, string] | null {
   if (st.modal === "camp2") return ["close", "Back to the audience"]
   if (st.modal === "tokens") return ["bought", "Add tokens"]
   if (st.modal) return null
-  if (c.page === "aud" && st.au) return st.au.think ? null : !st.au.tried ? ["send:d", "Change it by chat"] : st.au.sent ? ["page:audiences", "See it in Audiences"] : ["camp", "Create the campaign"]
+  if (c.page === "aud" && st.au) return st.au.think ? null : !st.au.tried ? ["send:d", "Change it by chat"] : !st.au.saved ? ["save", "Save the changes"] : st.au.sent ? ["page:audiences", "See it in Audiences"] : ["camp", "Create the campaign"]
   if (c.page === "audiences") return !st.au ? ["page:atlas", "Open Atlas B2B"] : ["restart", "Start again"]
   if (c.think) return null
-  if (c.phase === "building") return ["skip", "Skip the wait"]
-  if (c.perm) return c.tokens < SC[c.sc].tok ? ["tokens", "Buy tokens"] : ["allow", "Allow"]
+  if (c.phase === "building") return ["skip", c.sort ? "Finish preparing" : "Skip the wait"]
+  if (c.phase === "done" && c.page === "atlas" && st.au) return ["open", "Go to the audience"]
+  if (c.perm) return c.tokens < SC[c.sc].tok ? ["tokens", "Buy tokens"] : ["allow", "Build"]
   return ["send:c", "Send the message"]
 }
 
@@ -534,7 +638,7 @@ export class Atlas {
   stop() {
     this.timers.forEach((t) => window.clearTimeout(t))
     this.timers = []
-    if (this.iv !== null) window.clearInterval(this.iv)
+    if (this.iv !== null) window.cancelAnimationFrame(this.iv)
     this.iv = null
   }
 
@@ -552,25 +656,47 @@ export class Atlas {
     })
   }
 
-  /** The loading advances here: 16 seconds from the go to the audience. */
+  /** The build has just ended: the audience page assembles itself as it opens, this once. */
+  private arrive() {
+    const au = this.st.au
+    if (!au) return
+    au.boot = true
+    this.later(4000, () => {
+      au.boot = false
+      this.host.draw()
+    })
+  }
+
+  /** The loading advances here, on every frame: 38 seconds from the go to the audience. */
   private run() {
     if (this.iv !== null) return
-    let last = Date.now()
-    this.iv = window.setInterval(() => {
-      const now = Date.now()
+    let last = performance.now()
+    const frame = (now: number) => {
       let dt = (now - last) / 1000
       last = now
       if (dt > 1) dt = 1
       const c = this.st.c
       if (c.phase !== "building") {
-        if (this.iv !== null) window.clearInterval(this.iv)
         this.iv = null
         return
       }
-      c.prog = Math.min(1, c.prog + dt / 16)
-      if (c.prog >= 1) ready(this.st)
+      c.prog = Math.min(1, c.prog + dt / 38)
+      if (c.prog >= 0.3) markFound(c)
+      if (c.prog >= 1 && !c.sort) {
+        // Everyone is checked: the squares sort themselves by answer, and then the audience shows.
+        c.sort = true
+        mark(c, "Homes matched · " + SC[c.sc].home + " of " + SC[c.sc].n + " at home")
+        const st = this.st
+        this.later(SORT_MS, () => {
+          if (this.st !== st || c.phase !== "building") return
+          ready(st, false)
+          this.host.draw()
+        })
+      }
       this.host.draw()
-    }, 140)
+      this.iv = window.requestAnimationFrame(frame)
+    }
+    this.iv = window.requestAnimationFrame(frame)
   }
 
   private renew() {
@@ -595,13 +721,15 @@ export class Atlas {
   setName(v: string) {
     if (!this.st.au) return
     this.st.au.name = v
+    this.st.au.saved = false
     this.host.draw()
   }
 
   /** A file dropped on the conversation while Atlas waits for the list of accounts. */
   dropFile(name: string) {
     const c = this.st.c
-    if (c.phase === "chat" && c.page === "atlas" && c.q === 2 && !c.think) {
+    // A list can be attached to any message of the conversation, not only when Atlas asks for it.
+    if (c.phase === "chat" && c.page === "atlas" && !c.think && !c.perm) {
       c.file = name
       if (!c.comp) c.comp = TALK[2].pre
       this.host.draw()
@@ -646,6 +774,13 @@ export class Atlas {
       this.renew()
       return draw()
     }
+    if (a === "rmfile") {
+      // The X on the attached file: the file goes, and so does the line that announced it.
+      c.file = null
+      if (c.comp === TALK[2].pre) c.comp = ""
+      this.host.focus("c")
+      return draw()
+    }
     if (a === "nofile") {
       c.file = null
       c.comp = "No list. Software companies, 200 to 2,000 people, in the US."
@@ -664,7 +799,7 @@ export class Atlas {
     if (a === "send") return this.send(v as "c" | "d")
     if (a === "deny") {
       c.perm = false
-      c.msgs.push({ k: "done", no: true, text: "Denied · no token used" })
+      c.msgs.push({ k: "done", no: true, text: "Cancelled · no tokens charged" })
       return this.think(c, () => {
         c.msgs.push(A("Nothing started. What should I change?"))
         c.comp = c.sc === "full" ? "Only VPs and C-level." : "Directors and above, as before."
@@ -677,9 +812,20 @@ export class Atlas {
       draw()
       return this.run()
     }
+    if (a === "show") {
+      if (st.au) st.au.boot = false
+      return draw()
+    }
     if (a === "skip") {
       c.prog = 1
-      ready(st)
+      ready(st, false)
+      return draw()
+    }
+    if (a === "open") {
+      // From the Progress panel to the audience, which assembles itself as it opens.
+      if (!st.au) return
+      c.page = "aud"
+      this.arrive()
       return draw()
     }
     if (a === "tokens") {
@@ -701,6 +847,7 @@ export class Atlas {
     if (!u) return
     if (a === "mode") {
       u.mode = v as Audience["mode"]
+      u.saved = false
       return draw()
     }
     if (a === "more") {
@@ -742,6 +889,17 @@ export class Atlas {
       u.undo = null
       return draw()
     }
+    if (a === "save") {
+      if (!u.name.trim()) {
+        u.err = true
+        this.host.focus("name")
+        return draw()
+      }
+      u.err = false
+      u.saved = u.tried = true
+      draw()
+      return this.host.toast("Changes saved", "You can find the audience in Audiences.")
+    }
     if (a === "camp") {
       if (!u.name.trim()) {
         u.err = true
@@ -750,7 +908,8 @@ export class Atlas {
         return draw()
       }
       u.err = false
-      u.sent = u.tried = true
+      // A campaign needs a saved audience: creating one saves it.
+      u.sent = u.tried = u.saved = true
       c.page = "aud"
       st.modal = "camp"
       draw()
@@ -792,6 +951,7 @@ export class Atlas {
     if (!t && !c.msgs.length) t = TALK[0].pre
     if (!t) return
     const nolist = c.q === 2 && !c.file
+    if (c.file && c.q < 2) c.list = true
     c.msgs.push(U(t, c.file))
     c.comp = ""
     c.file = null
@@ -812,12 +972,26 @@ export class Atlas {
         return
       }
       const s = TALK[c.q]
+      if (c.list && c.q === 1) {
+        // The list came earlier in the conversation: Atlas has read it, and goes on to what it found in it.
+        const read = TALK[2].say
+        if (read && read.k === "a") c.msgs.push({ ...read, p: ["Noted. In the list you sent, " + read.p[0]] })
+        c.got = TALK[2].got
+        c.q = 3
+        c.comp = TALK[3].pre
+        c.file = null
+        return
+      }
       c.got = s.got
       if (t !== s.pre && !c.told && !IDEAS.some((x) => x.text === t)) {
         c.told = true
         c.msgs.push({ k: "n", text: "Prototype: whatever you type, the conversation follows one example." })
       }
-      c.msgs.push(s.say || recap("full"))
+      // A copy each time: the thread tells its messages apart by their object.
+      const say: Msg = s.say ? { ...s.say } : recap("full")
+      // With a list on the first message, Atlas says it has it.
+      if (c.list && c.q === 0 && say.k === "a") say.p = say.p.map((x) => x.replace("Which level", "I have your list. Which level"))
+      c.msgs.push(say)
       c.q++
       if (c.q < 4) {
         c.comp = TALK[c.q].pre
@@ -826,3 +1000,7 @@ export class Atlas {
     })
   }
 }
+
+// The page keeps one engine for as long as it is open. After an edit to this file a hot update
+// would leave that engine running its old code under the new screens, so the page reloads instead.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload())
