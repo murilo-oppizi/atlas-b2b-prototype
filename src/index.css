@@ -372,7 +372,7 @@
 }
 
 .match-key.o {
-  background: var(--ds-interaction-ring);
+  background: var(--ds-brand-border);
 }
 
 .match-key.x {
@@ -406,7 +406,7 @@
 .plan-row.is-fresh::before {
   content: "";
   position: absolute;
-  inset: 3px -10px;
+  inset: 1px -8px;
   z-index: -1;
   border-radius: 8px;
   background: var(--plan-rest);

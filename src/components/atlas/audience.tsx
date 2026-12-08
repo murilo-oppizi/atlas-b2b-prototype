@@ -92,6 +92,7 @@ export function AudiencePage({
   onName,
   onSearch,
   onComp,
+  onAttach,
 }: {
   a: Audience
   /** The conversation this audience was built in, shown above what is said about it since. */
@@ -100,6 +101,7 @@ export function AudiencePage({
   onName: (value: string) => void
   onSearch: (value: string) => void
   onComp: (value: string) => void
+  onAttach: (name: string) => void
 }) {
   const k = counts(a)
   const list = listOf(a)
@@ -206,16 +208,16 @@ export function AudiencePage({
           aria-label="Where letters go"
         >
           <RadioCard
-            checked={a.mode === "home"}
-            onSelect={() => onAct("mode:home")}
-            title="Home only"
-            description="Unmatched people get no letter"
-          />
-          <RadioCard
             checked={a.mode === "both"}
             onSelect={() => onAct("mode:both")}
             title="Home, otherwise office"
             description="Unmatched people get it at work"
+          />
+          <RadioCard
+            checked={a.mode === "home"}
+            onSelect={() => onAct("mode:home")}
+            title="Home only"
+            description="Unmatched people get no letter"
           />
         </div>
 
@@ -231,7 +233,6 @@ export function AudiencePage({
           </div>
         ) : (
           <div {...arrive(intro, 650)} className={cn("flex shrink-0 flex-wrap items-center gap-2", intro && "blur-in")}>
-            <Tabs aria-label="Where the letter goes" value={a.lvl} onValueChange={(value) => onAct("lvl:" + value)} options={places} />
             <Input
               type="search"
               aria-label="Search this audience"
@@ -239,8 +240,11 @@ export function AudiencePage({
               value={a.q}
               onChange={(event) => onSearch(event.target.value)}
               leading={<IconSearch />}
-              className="ml-auto w-[260px] max-sm:w-full"
+              className="w-[260px] max-sm:w-full"
             />
+            <div className="ml-auto max-sm:ml-0">
+              <Tabs aria-label="Where the letter goes" value={a.lvl} onValueChange={(value) => onAct("lvl:" + value)} options={places} />
+            </div>
           </div>
         )}
 
@@ -322,6 +326,9 @@ export function AudiencePage({
           field="d"
           value={a.comp}
           placeholder="Tell Atlas what to change…"
+          file={a.file}
+          onRemoveFile={() => onAct("rmfile:d")}
+          onAttach={onAttach}
           onChange={onComp}
           onSend={() => onAct("send:d")}
         />

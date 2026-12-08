@@ -10,7 +10,8 @@ import { GRID_COLS, squaresOf, type Cell } from "@/lib/atlas"
  *   During  each square takes its colour when its person is checked, from the first to the last.
  *   After   the squares move into three blocks: home, then office, then no letter.
  *
- * The grid never has more than 640 squares (32 by 20). Up to 640 people a square is a person;
+ * The grid starts as one row and gets taller as people are found, since their number is not known
+ * before. It never has more than 640 squares (40 by 16). Up to 640 people a square is a person;
  * above that it stands for a round number of them (see perSquare), so the box keeps its size and
  * the whole audience is always in view. The line under the legend says what a square stands for.
  *
@@ -21,9 +22,10 @@ const num = (n: number) => n.toLocaleString("en-US")
 const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0) + "%"
 
 const KINDS: { k: Cell; label: string }[] = [
-  { k: "h", label: "Matched: home" },
-  { k: "o", label: "Not matched: office" },
-  { k: "x", label: "No letter" },
+  // Three results of the same check, said the same way: what address was found for the person.
+  { k: "h", label: "Home address found" },
+  { k: "o", label: "Office address only" },
+  { k: "x", label: "No address found" },
 ]
 
 /** Home, then office, then no letter: the order of the blocks at the end. */
@@ -52,12 +54,15 @@ export function Matching({
   label: string
 }) {
   const { per, kinds } = useMemo(() => squaresOf(cells), [cells])
-  const rows = Math.ceil(kinds.length / GRID_COLS)
+  // How many people there will be is not known while they are found: the grid has the rows its
+  // squares need so far, and grows a row at a time.
+  const shown = Math.min(kinds.length, Math.ceil(found / per))
+  const rows = Math.max(1, Math.ceil(shown / GRID_COLS))
   const canvas = useRef<HTMLCanvasElement>(null)
   const probe = useRef<HTMLSpanElement>(null)
   const now = useRef({ shown: 0, done: 0, sorted: false })
   now.current = {
-    shown: Math.min(kinds.length, Math.ceil(found / per)),
+    shown,
     done: done >= cells.length ? kinds.length : Math.floor(done / per),
     sorted,
   }
@@ -79,6 +84,12 @@ export function Matching({
     const seen = new Float32Array(n) // 0 to 1: the square has appeared
     const set = new Float32Array(n) // 0 to 1: the square has settled on its answer
     let sortedAt = 0
+    // Opened on a build that is already under way or over (the step is clicked again): the grid is
+    // drawn as it stands. Nothing that already happened is played again, the sorting least of all.
+    const first = now.current
+    seen.fill(1, 0, first.shown)
+    set.fill(1, 0, first.done)
+    if (first.sorted) sortedAt = -1e9
     let colours = ["#000", "#888", "#888", "#ccc"]
     let coloursAt = -1e9
     let last = performance.now()
@@ -100,7 +111,7 @@ export function Matching({
       const dpr = window.devicePixelRatio || 1
       const w = cv.clientWidth
       const pitch = w / GRID_COLS
-      const h = pitch * rows
+      const h = cv.clientHeight
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
         cv.width = Math.round(w * dpr)
         cv.height = Math.round(h * dpr)
@@ -164,7 +175,7 @@ export function Matching({
     }
     id = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(id)
-  }, [kinds, rows])
+  }, [kinds])
 
   const t = { h: 0, o: 0, x: 0 }
   for (let i = 0; i < done; i++) t[cells[i]]++
@@ -174,7 +185,7 @@ export function Matching({
         ref={canvas}
         role="img"
         aria-label={label}
-        className="block w-full"
+        className="block w-full transition-[aspect-ratio] duration-200 ease-out motion-reduce:transition-none"
         style={{ aspectRatio: `${GRID_COLS} / ${rows}` }}
       />
       {/* Never shown: the canvas reads its four colours from these. */}

@@ -5,7 +5,7 @@ import { AudiencesPage } from "@/components/atlas/audiences"
 import { Composer, Thread } from "@/components/atlas/chat"
 import { Dialogs } from "@/components/atlas/dialogs"
 import { GoCard } from "@/components/atlas/go-card"
-import { BuildingPanel, PlanPanel } from "@/components/atlas/plan"
+import { SidePanel } from "@/components/atlas/plan"
 import { Start } from "@/components/atlas/start"
 import { PrototypeStrip } from "@/components/prototype-strip"
 import { Header } from "@/components/shell/header"
@@ -96,6 +96,7 @@ export default function App() {
                 onName={(value) => atlas.setName(value)}
                 onSearch={(value) => atlas.setSearch(value)}
                 onComp={(value) => atlas.setComp("d", value)}
+                onAttach={(name) => atlas.dropFile(name)}
               />
             ) : !c.msgs.length ? (
               <Start
@@ -109,8 +110,8 @@ export default function App() {
               />
             ) : (
               <div className="flex min-h-0 flex-1 max-[760px]:flex-col max-[760px]:overflow-y-auto">
-                {/* Atlas: one column, 440px wide, on the left for the whole flow. What it makes is on the right. */}
-                <div className="bg-background flex min-h-0 w-[440px] shrink-0 flex-col gap-4 border-r p-6 max-[1000px]:w-auto max-[1000px]:flex-1 max-[1000px]:border-r-0 max-[760px]:p-4">
+                {/* Atlas: one column, 480px wide, on the left while the audience is described and built (440px beside the audience, which needs the room). What it makes is on the right. */}
+                <div className="bg-background flex min-h-0 w-[480px] shrink-0 flex-col gap-4 border-r p-6 max-[1280px]:w-[440px] max-[1000px]:w-auto max-[1000px]:flex-1 max-[1000px]:border-r-0 max-[760px]:p-4">
                   <Thread
                     // When the audience is ready Atlas says so here, in the message that opens its page's thread too.
                     msgs={c.phase === "done" && st.au ? [...c.msgs, ...st.au.dock] : c.msgs}
@@ -123,8 +124,8 @@ export default function App() {
                     placeholder="Reply to Atlas…"
                     file={c.file}
                     onRemoveFile={() => act("rmfile")}
-                    // For the whole conversation, until the plan is put to the client.
-                    onAttach={c.phase === "chat" && !c.perm ? (name) => atlas.dropFile(name) : undefined}
+                    // A file can be attached at any moment: the button never leaves the field.
+                    onAttach={(name) => atlas.dropFile(name)}
                     suggestion={
                       c.q === 2 && c.phase === "chat" && !c.think && !c.perm
                         ? {
@@ -137,11 +138,8 @@ export default function App() {
                     onSend={() => act("send:c")}
                   />
                 </div>
-                {c.phase === "chat" ? (
-                  <PlanPanel rows={clientPlan(c)} step={0} />
-                ) : (
-                  <BuildingPanel c={c} au={c.phase === "done" ? st.au : null} onAct={act} />
-                )}
+                {/* One side for the whole flow: each step has its view, and the card follows the build. */}
+                <SidePanel c={c} au={c.phase === "done" ? st.au : null} rows={clientPlan(c)} onAct={act} />
               </div>
             )}
           </main>

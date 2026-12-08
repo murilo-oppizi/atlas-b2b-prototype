@@ -214,6 +214,8 @@ export type Audience = {
   saved: boolean
   /** True for a few seconds after the build ends: the page is being prepared, and shows its loading state. */
   boot: boolean
+  /** A file attached to the next message of the chat beside the audience. */
+  file: string | null
 }
 
 export type Modal = null | "camp" | "camp2" | "tokens"
@@ -232,17 +234,21 @@ export function fresh(): State {
 
 export const STEPS = ["Describe", "Find people", "Match homes", "Your audience"]
 
-export function clientPlan(c: Client): [string, string][] {
+/** A row of the plan: its label, its value ("…" while not known), and a quieter note after the value. */
+export type PlanRow = [label: string, value: string, note?: string]
+
+export function clientPlan(c: Client): PlanRow[] {
   const s = SC[c.sc]
   const g = c.got
+  const wait = (known: boolean, value: string, note?: string): [string, string?] => (known ? [value, note] : ["…"])
   return [
-    ["Companies", g > 2 ? (c.none ? "50 found · software, 200 to 2,000 people" : "50 · target-accounts-q1.csv") : "…"],
-    ["People", g > 0 ? "Marketing, brand, communications, growth" : "…"],
-    ["Level", g > 1 ? s.lvl : "…"],
-    ["Country", g > 0 ? "United States" : "…"],
-    ["Estimate", g > 2 ? s.est : "…"],
-    ["Search", g > 3 ? "about " + s.tok + " tokens, 1 per person found" : "…"],
-    ["Matching", g > 3 ? "no extra cost, in your plan" : "…"],
+    ["Companies", ...wait(g > 2, c.none ? "50 found" : "50 companies", c.none ? "Software, 200 to 2,000 people" : "target-accounts-q1.csv")],
+    ["People", ...wait(g > 0, "Marketing, brand, communications, growth")],
+    ["Level", ...wait(g > 1, s.lvl)],
+    ["Country", ...wait(g > 0, "United States")],
+    ["Estimate", ...wait(g > 2, s.est)],
+    ["Cost", ...wait(g > 3, "~" + s.tok + " tokens", "1 token per person found")],
+    ["Matching", ...wait(g > 3, "Included in your plan", "No extra cost")],
   ]
 }
 
@@ -273,9 +279,9 @@ export function order(sc: ScenarioKey): Cell[] {
 
 /* ---------- the matching grid: how many people a square stands for ---------- */
 
-/** The grid never has more squares than this: 32 columns by 20 rows. */
+/** The grid never has more squares than this: 40 columns by 16 rows. */
 export const GRID = 640
-export const GRID_COLS = 32
+export const GRID_COLS = 40
 /** How long the squares take to sort themselves when the matching ends, before the audience shows. */
 export const SORT_MS = 3400
 
@@ -359,7 +365,7 @@ function newAud(sc: ScenarioKey): Audience {
   const s = SC[sc]
   return {
     sc, view: sc, comm: false, rm: {}, pick: {}, mode: "both", q: "", lvl: "all", show: 12, name: NAME0, tok: s.n,
-    think: false, sent: false, tried: false, err: false, undo: null, saved: true, boot: false, comp: "Remove the communications people.",
+    think: false, sent: false, tried: false, err: false, undo: null, saved: true, boot: false, file: null, comp: "Remove the communications people.",
     dock: [
       A([
         "Your audience is ready: " + s.n + " people at 50 companies. " + s.home + " get the letter at home, " + (s.n - s.home - s.out) + " at the office, and " + s.out + " get no letter.",
@@ -728,10 +734,16 @@ export class Atlas {
   /** A file dropped on the conversation while Atlas waits for the list of accounts. */
   dropFile(name: string) {
     const c = this.st.c
-    // A list can be attached to any message of the conversation, not only when Atlas asks for it.
-    if (c.phase === "chat" && c.page === "atlas" && !c.think && !c.perm) {
+    // A file can be attached to any message, from the first one to the chat beside the audience.
+    const u = this.st.au
+    if (c.page === "aud" && u) {
+      if (u.think) return
+      u.file = name
+      return this.host.draw()
+    }
+    if (c.page === "atlas" && !c.think) {
       c.file = name
-      if (!c.comp) c.comp = TALK[2].pre
+      if (!c.comp && c.phase === "chat" && !c.perm) c.comp = TALK[2].pre
       this.host.draw()
     }
   }
@@ -772,6 +784,10 @@ export class Atlas {
       st.au = null
       st.modal = null
       this.renew()
+      return draw()
+    }
+    if (a === "rmfile" && v === "d") {
+      if (st.au) st.au.file = null
       return draw()
     }
     if (a === "rmfile") {
@@ -928,24 +944,37 @@ export class Atlas {
     if (k === "d") {
       const u = st.au
       if (!u) return
-      const t = u.comp.trim()
+      const file = u.file
+      const t = u.comp.trim() || (file ? "Here is a list." : "")
       if (!t || u.think) return
-      u.dock.push(U(t))
+      u.dock.push(U(t, file))
       u.comp = ""
+      u.file = null
       u.tried = true
       this.host.focus("d")
-      return this.think(u, () => audSay(u, t))
+      return this.think(u, () => {
+        if (file) return void u.dock.push(A("I have the file. In this prototype I cannot add a list to an audience that is built: try “Remove the communications people”."))
+        audSay(u, t)
+      })
     }
     let t = c.comp.trim()
     if (c.think || c.perm || c.phase !== "chat") {
-      if (c.phase === "building" && t) {
-        c.msgs.push(U(t))
-        c.comp = ""
-        return this.think(c, () => {
+      const file = c.file
+      if (c.think || (!t && !file)) return
+      // With the plan on the table or the build running, a message or a file is taken note of.
+      if (c.perm && !file) return
+      c.msgs.push(U(t || "Here is another list.", file))
+      c.comp = ""
+      c.file = null
+      return this.think(c, () => {
+        if (c.perm) {
+          c.msgs.push(A("I have the file. In this prototype the plan stays as it is:"), recap(c.sc, c.none))
+        } else if (c.phase === "building") {
           c.msgs.push(A("Noted. I am still building; you can change the audience when it is ready."))
-        })
-      }
-      return
+        } else {
+          c.msgs.push(A("Noted. Your audience is built: open it to change it."))
+        }
+      })
     }
     if (!t && c.file) t = TALK[2].pre
     if (!t && !c.msgs.length) t = TALK[0].pre
