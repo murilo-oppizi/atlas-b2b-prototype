@@ -6,12 +6,13 @@ import {
   IconCheck,
   IconCoins,
   IconHome,
+  IconLoader2,
   IconMapPin,
   IconTarget,
   IconUsers,
 } from "@tabler/icons-react"
 
-import { SC, STEPS, counts, findTxt, letters, matchTxt, num, order, progOf, type Audience, type Client, type PlanRow } from "@/lib/atlas"
+import { COMPANIES, SC, STEPS, counts, findTxt, foundAt, letters, matchTxt, num, order, progOf, type Audience, type Client, type PlanRow } from "@/lib/atlas"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
@@ -236,19 +237,24 @@ function Count({ value, unit, aside }: { value: string; unit: string; aside: str
         <span className="text-foreground font-medium tabular-nums">{value}</span>{" "}
         <span className="text-muted-foreground font-normal">{unit}</span>
       </span>
-      <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">{aside}</span>
+      <span className="text-muted-foreground shrink-0 font-normal tabular-nums">{aside}</span>
     </span>
   )
 }
 
-/** A figure of the finished build: a small label with its icon, the number large, and a quiet note under it. */
-function Figure({ icon, label, value, note }: { icon: React.ReactNode; label: string; value: string; note: string }) {
+/*
+ * The text of these cards, kept to three sizes:
+ *   text-sm   every line of content: a label in grey, its value in medium weight, a note in grey beside it;
+ *   text-xs   only a second line under something: the card's hint, a figure's note, a caption;
+ *   text-2xl  a figure, in semibold.
+ */
+
+/** A figure of the finished build: a grey label, the number large, and a quiet note under it. */
+function Figure({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <div className="flex min-w-0 flex-col px-4 first:pl-0 last:pr-0">
-      <dt className="text-muted-foreground flex items-center gap-1.5 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0">
-        {icon}
-        <span className="truncate">{label}</span>
-      </dt>
+      {/* No icon here: the label has a third of the card, and the icons stay with the rows of the plan. */}
+      <dt className="text-muted-foreground truncate text-sm">{label}</dt>
       <dd className="mt-1 text-2xl leading-8 font-semibold tracking-tight tabular-nums">{value}</dd>
       <dd className="text-muted-foreground truncate text-xs">{note}</dd>
     </div>
@@ -301,16 +307,45 @@ export function SidePanel({
   if (view === 1) {
     return (
       <Side {...side} title="Find people" hint={q.find ? LEAVE : "All 50 companies are searched."}>
-        <div className="flex flex-col gap-2 py-2 text-sm">
-          {/*
-            The companies lead: there are 50 of them, known from the start, so the bar measures them.
-            How many people each one gives is not known before, so the people are a running count beside it.
-          */}
-          <Count value={String(q.co)} unit="of 50 companies searched" aside={num(q.found) + " people found"} />
-          {/* The search is the first 30% of the build. */}
-          <Progress value={Math.min(100, (100 * c.prog) / 0.3)} aria-label={findTxt(c.sc, c.prog)} />
-          <p className="text-muted-foreground text-xs tabular-nums">{num(q.found)} tokens used, 1 per person found</p>
+        {/*
+          The companies lead: there are 50 of them, known from the start, so the bar under the figures
+          measures them. How many people each one gives is not known before: the people are a running count.
+        */}
+        <div className="grid grid-cols-3 divide-x py-3">
+          <Figure label="Companies" value={String(q.co)} note="of 50 searched" />
+          <Figure label="People found" value={num(q.found)} note={q.find ? "so far" : "at 50 companies"} />
+          <Figure label="Tokens used" value={num(q.found)} note="1 per person found" />
         </div>
+        {/* The search is the first 30% of the build. */}
+        <div className="pb-3">
+          <Progress value={Math.min(100, (100 * c.prog) / 0.3)} aria-label={findTxt(c.sc, c.prog)} />
+        </div>
+        <div role="presentation" className="border-t" />
+        {/*
+          The search as it happens: the company being searched on top, and under it every one already
+          searched with what it gave, the latest first. The list has a fixed height and scrolls; it ends
+          on half a row, so it is seen that there is more.
+        */}
+        <ul
+          className="quiet-scrollbar -mr-2 flex h-[180px] flex-col overflow-y-auto py-2 pr-2 text-sm"
+          aria-label="Companies searched"
+          tabIndex={0}
+        >
+          {Array.from({ length: Math.min(q.co, 49) + 1 }, (_, k) => Math.min(q.co, 49) - k)
+            .map((i) => (
+              <li key={i} className="row-fade flex h-8 shrink-0 items-center gap-2">
+                {i === q.co ? (
+                  <IconLoader2 className="text-muted-foreground size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <IconCheck className="text-success-solid size-4 shrink-0" />
+                )}
+                <span className={cn("min-w-0 flex-1 truncate", i === q.co && "text-muted-foreground")}>{COMPANIES[i]}</span>
+                <span className="text-muted-foreground shrink-0 tabular-nums">
+                  {i === q.co ? "Searching" : foundAt(c.sc, i) + " people"}
+                </span>
+              </li>
+            ))}
+        </ul>
       </Side>
     )
   }
@@ -348,14 +383,13 @@ export function SidePanel({
     <Side {...side} title="Your audience" hint="Built and saved in Audiences.">
       {/* What the build gave, as three figures side by side with a line between them: the numbers lead. */}
       <div className="grid grid-cols-3 divide-x py-3">
-        <Figure icon={<IconUsers />} label="People found" value={num(n)} note="at 50 companies" />
+        <Figure label="People found" value={num(n)} note="at 50 companies" />
         <Figure
-          icon={<IconHome />}
           label="Home match"
           value={Math.round((100 * SC[c.sc].home) / n) + "%"}
           note={num(SC[c.sc].home) + " people"}
         />
-        <Figure icon={<IconCoins />} label="Tokens used" value={num(n)} note="1 per person found" />
+        <Figure label="Tokens used" value={num(n)} note="1 per person found" />
       </div>
       {au && (
         <>

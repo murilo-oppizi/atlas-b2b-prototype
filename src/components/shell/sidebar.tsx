@@ -231,7 +231,8 @@ export function Sidebar({
         ))}
       </nav>
 
-      <div className="flex h-[72px] shrink-0 items-center p-4">{row(SETTINGS)}</div>
+      {/* Settings stays put under the menu, which scrolls: a line above it says where the scrolling part ends. */}
+      <div className="flex h-[72px] shrink-0 items-center border-t p-4">{row(SETTINGS)}</div>
     </aside>
   )
 }

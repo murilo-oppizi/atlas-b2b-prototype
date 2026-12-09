@@ -195,21 +195,21 @@ export function Matching({
         <i className="bg-muted-foreground" />
         <i className="bg-border" />
       </span>
-      <dl className="flex flex-col text-xs">
+      <dl className="flex flex-col text-sm">
         {KINDS.map(({ k, label }) => (
-          <div key={k} className="flex items-center gap-1.5 border-b py-1.5">
+          <div key={k} className="flex items-center gap-2 border-b py-2">
             <i className={"match-key " + k} />
             <dt className="flex-1">{label}</dt>
             {/* Before the matching starts the legend only names the colours. */}
             {done > 0 && (
               <>
                 <dd className="font-medium tabular-nums">{num(t[k])}</dd>
-                <dd className="text-muted-foreground w-9 text-right tabular-nums">{pct(t[k], done)}</dd>
+                <dd className="text-muted-foreground w-10 text-right tabular-nums">{pct(t[k], done)}</dd>
               </>
             )}
           </div>
         ))}
-        <div className="text-muted-foreground pt-1.5">
+        <div className="text-muted-foreground pt-2 text-xs">
           1 square = {per === 1 ? "1 person" : num(per) + " people"}
         </div>
       </dl>

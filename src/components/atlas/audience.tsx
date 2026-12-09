@@ -1,4 +1,4 @@
-import { IconArrowLeft, IconCheck, IconSend, IconSearch } from "@tabler/icons-react"
+import { IconArrowLeft, IconCheck, IconChevronDown, IconSend, IconSearch, IconSparkles2, IconX } from "@tabler/icons-react"
 import { useEffect, useState } from "react"
 
 import { Composer, Thread } from "@/components/atlas/chat"
@@ -7,6 +7,7 @@ import { Button, LinkButton } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu"
 import { RadioCard } from "@/components/ui/radio-card"
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table"
 import { Tabs } from "@/components/ui/tabs"
@@ -163,16 +164,47 @@ export function AudiencePage({
             button of its own, always the primary one, and keeps its place.
           */}
           <div className="flex shrink-0 items-center gap-2">
-            {a.saved ? (
-              <p className="text-muted-foreground mr-2 flex items-center gap-1.5 text-sm" role="status">
-                <IconCheck className="text-success-solid size-4" />
-                Saved
-              </p>
-            ) : (
-              <Button variant="outline" onClick={() => onAct("save")}>
-                Save
-              </Button>
-            )}
+            {/*
+              Button Group from the library, Outline: the save state and, after one separator, a menu.
+              Saved, the first half is a status and does nothing; after a change it is "Save changes".
+              Atlas is not beside the audience when the page opens, so the people have the whole
+              width: the menu opens it to change the audience by chat, and closes it again.
+            */}
+            <div className="flex items-center">
+              {a.saved ? (
+                <span
+                  role="status"
+                  className="bg-outline-bg text-foreground inset-ring-border inline-flex h-9 items-center gap-1.5 rounded-l-md px-4 text-sm font-medium whitespace-nowrap shadow-xs inset-ring"
+                >
+                  <IconCheck className="text-success-solid size-4" />
+                  Audience saved
+                </span>
+              ) : (
+                <Button variant="outline" className="rounded-r-none" onClick={() => onAct("save")}>
+                  Save changes
+                </Button>
+              )}
+              <Menu>
+                <MenuTrigger
+                  render={<Button variant="outline" className="-ml-px w-9 rounded-l-none px-0" aria-label="More audience options" />}
+                >
+                  <IconChevronDown />
+                </MenuTrigger>
+                <MenuContent align="end" className="w-72">
+                  <MenuItem className="items-start gap-3" onClick={() => onAct("chat")}>
+                    <span className="text-muted-foreground mt-0.5 flex">
+                      <IconSparkles2 />
+                    </span>
+                    <span className="flex flex-col">
+                      <span className="font-medium">{a.chat ? "Close Atlas" : "Edit audience with Atlas"}</span>
+                      <span className="text-muted-foreground text-xs">
+                        {a.chat ? "Give the audience the whole width again" : "Describe the change and Atlas makes it"}
+                      </span>
+                    </span>
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            </div>
             <Tooltip
               side="bottom"
               content={a.saved ? "Use this audience in a new campaign" : "Save changes and use this audience in a new campaign"}
@@ -315,12 +347,25 @@ export function AudiencePage({
 
       {/* Atlas stays on the left, where the conversation was while the audience was built, and
           the thread goes on from it: what is made is always on the right. */}
-      <aside className="bg-background order-first flex min-h-0 w-[440px] shrink-0 flex-col gap-4 border-r p-6 max-[1000px]:hidden">
+      {a.chat && (
+      <aside className="blur-in bg-background order-first flex min-h-0 w-[440px] shrink-0 flex-col border-r max-[1000px]:hidden">
+        {/* The chat's own header: what this panel is, and the way out. The thread scrolls under
+            its line, so nothing is cut off in mid-air and the X does not float over the text. */}
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b pr-3 pl-6">
+          <IconSparkles2 className="text-muted-foreground size-4 shrink-0" />
+          <h2 className="min-w-0 flex-1 truncate text-sm font-medium">Edit with Atlas</h2>
+          <Tooltip side="bottom" content="Close Atlas">
+            <Button variant="ghost" size="icon-sm" aria-label="Close Atlas" onClick={() => onAct("chat")}>
+              <IconX />
+            </Button>
+          </Tooltip>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-6 pt-0">
         <Thread
           // While the page prepares, Atlas says so; its message about the audience comes with the page.
           msgs={history ? [...history, ...a.dock] : a.dock}
           think={a.think}
-          className="-mr-2 w-[calc(100%+0.5rem)] pr-2"
+          className="-mr-2 w-[calc(100%+0.5rem)] pt-5 pr-2"
         />
         <Composer
           field="d"
@@ -332,7 +377,9 @@ export function AudiencePage({
           onChange={onComp}
           onSend={() => onAct("send:d")}
         />
+        </div>
       </aside>
+      )}
     </div>
   )
 }

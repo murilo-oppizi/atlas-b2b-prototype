@@ -12,7 +12,6 @@ const ICONS = { target: IconTargetArrow, chart: IconChartBar, building: IconBuil
 export function Mark() {
   return (
     <div className="atlas-mark" aria-hidden="true">
-      <span className="ping" />
       <span className="ai-ring">
         <span className="ai-glow halo" />
         <span className="ai-glow" />

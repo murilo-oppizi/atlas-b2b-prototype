@@ -251,14 +251,15 @@
     0 1px 2px color-mix(in srgb, var(--ai-to) 8%, transparent),
     -6px 10px 26px -12px color-mix(in srgb, var(--ai-from) 45%, transparent),
     6px 10px 26px -12px color-mix(in srgb, var(--ai-to) 45%, transparent);
-  animation: mark-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* The Oppizi AI ring around the tile, as on the AI buttons: the arc and a soft halo behind it. */
+/*
+ * The Oppizi AI ring around the tile, as on the AI buttons: the arc and a soft halo behind it.
+ * The mark is simply there when the page opens; the gradient is its only movement.
+ */
 .atlas-mark .ai-ring {
   position: absolute;
   inset: 0;
-  animation: mark-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .atlas-mark .ai-ring .ai-glow {
@@ -283,14 +284,7 @@
     color-mix(in srgb, var(--ai-to) 10%, transparent) 45%,
     transparent 72%
   );
-  animation: mark-breathe 4.8s ease-in-out 0.9s infinite;
-}
-
-.atlas-mark .ping {
-  position: absolute;
-  inset: 0;
-  border-radius: 18px;
-  animation: mark-ping 1.1s cubic-bezier(0.2, 0.7, 0.3, 1) 0.75s both;
+  animation: mark-breathe 4.8s ease-in-out infinite;
 }
 
 .atlas-mark svg {
@@ -301,37 +295,10 @@
 
 .atlas-mark .wing {
   fill: var(--ds-action-primary);
-  transform-box: fill-box;
-  transform-origin: 0% 100%;
-  animation: mark-wing 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.15) 0.15s both;
 }
 
 .atlas-mark .leaf {
   fill: color-mix(in srgb, var(--ds-action-primary), black 12%);
-  transform-box: fill-box;
-  transform-origin: 100% 0%;
-  animation: mark-leaf 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.32s both;
-}
-
-@keyframes mark-rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.92);
-  }
-}
-
-@keyframes mark-wing {
-  from {
-    opacity: 0;
-    transform: translate(-2px, 2px) rotate(-22deg) scale(0.55);
-  }
-}
-
-@keyframes mark-leaf {
-  from {
-    opacity: 0;
-    transform: translate(2px, -1.5px) scale(0.3);
-  }
 }
 
 @keyframes mark-breathe {
@@ -343,15 +310,6 @@
   50% {
     opacity: 1;
     transform: scale(1.06);
-  }
-}
-
-@keyframes mark-ping {
-  from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ai-to) 32%, transparent);
-  }
-  to {
-    box-shadow: 0 0 0 14px transparent;
   }
 }
 
@@ -449,6 +407,14 @@
     transform: translateY(8px);
   }
 }
+.row-fade {
+  animation: row-fade 0.35s var(--ease-out-soft) both;
+}
+@keyframes row-fade {
+  from {
+    opacity: 0;
+  }
+}
 .row-in > td {
   animation: row-in 0.6s var(--ease-out-soft) both;
 }
@@ -475,6 +441,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .blur-in,
+  .row-fade,
   .row-in > td {
     animation: none;
   }

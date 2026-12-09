@@ -216,6 +216,8 @@ export type Audience = {
   boot: boolean
   /** A file attached to the next message of the chat beside the audience. */
   file: string | null
+  /** Atlas is open beside the audience. It is closed when the page opens, and opened from "Edit audience with Atlas". */
+  chat: boolean
 }
 
 export type Modal = null | "camp" | "camp2" | "tokens"
@@ -332,6 +334,28 @@ export function progOf(sc: ScenarioKey, p: number) {
   return { co: Math.floor(50 * f), found: Math.floor(s.n * f), done, home, find: f < 1 }
 }
 
+/** The 50 companies of the list, in the order they are searched: those of the people shown, then the rest. */
+export const COMPANIES: string[] = [
+  ...new Set([...NAMED.map((p) => p[2]), ...COSN.map((c) => c[0])]),
+  "Pinecrest Software", "Quarry Lane Capital", "Redwood Freight", "Saltmarsh Energy", "Tidewater Insurance", "Umber Robotics",
+  "Vantage Rail", "Westbrook Dental", "Yarrow Biotech", "Zenith Parcel", "Amberline Hotels", "Brightwater Utilities",
+  "Cinder Peak Outdoor", "Dovetail Furniture", "Eastgate Realty", "Foxglove Pharma", "Glasswing Optics", "Hollow Oak Brewing",
+  "Indigo Freightways", "Jasper Ridge Mining", "Keystone Telecom", "Larkspur Education", "Mosswood Paper", "Nimbus Cloudworks",
+  "Orchard Lane Grocers", "Paragon Steel", "Quillon Publishing", "Riverbend Credit Union", "Silverpine Aerospace", "Thistle & Co.",
+  "Upland Security", "Verdant Farms", "Wexford Motors",
+].slice(0, 50)
+
+/** How many people the first `i` companies gave. Uneven from one company to the next; all of them at 50. */
+function foundBy(sc: ScenarioKey, i: number) {
+  const n = SC[sc].n
+  return i <= 0 ? 0 : i >= 50 ? n : Math.round((n * i) / 50 + (n / 150) * Math.sin(i * 2.1))
+}
+
+/** The people found at company `i` (from 0). */
+export function foundAt(sc: ScenarioKey, i: number) {
+  return foundBy(sc, i + 1) - foundBy(sc, i)
+}
+
 export function findTxt(sc: ScenarioKey, p: number) {
   const q = progOf(sc, p)
   return q.co + " of 50 companies · " + q.found + " people found" + (q.find ? "" : " · " + SC[sc].n + " tokens used")
@@ -365,7 +389,7 @@ function newAud(sc: ScenarioKey): Audience {
   const s = SC[sc]
   return {
     sc, view: sc, comm: false, rm: {}, pick: {}, mode: "both", q: "", lvl: "all", show: 12, name: NAME0, tok: s.n,
-    think: false, sent: false, tried: false, err: false, undo: null, saved: true, boot: false, file: null, comp: "Remove the communications people.",
+    think: false, sent: false, tried: false, err: false, undo: null, saved: true, boot: false, file: null, chat: false, comp: "Remove the communications people.",
     dock: [
       A([
         "Your audience is ready: " + s.n + " people at 50 companies. " + s.home + " get the letter at home, " + (s.n - s.home - s.out) + " at the office, and " + s.out + " get no letter.",
@@ -608,7 +632,7 @@ export function nextOf(st: State): [string, string] | null {
   if (st.modal === "camp2") return ["close", "Back to the audience"]
   if (st.modal === "tokens") return ["bought", "Add tokens"]
   if (st.modal) return null
-  if (c.page === "aud" && st.au) return st.au.think ? null : !st.au.tried ? ["send:d", "Change it by chat"] : !st.au.saved ? ["save", "Save the changes"] : st.au.sent ? ["page:audiences", "See it in Audiences"] : ["camp", "Create the campaign"]
+  if (c.page === "aud" && st.au) return st.au.think ? null : !st.au.tried ? (st.au.chat ? ["send:d", "Change it by chat"] : ["chat", "Edit it with Atlas"]) : !st.au.saved ? ["save", "Save the changes"] : st.au.sent ? ["page:audiences", "See it in Audiences"] : ["camp", "Create the campaign"]
   if (c.page === "audiences") return !st.au ? ["page:atlas", "Open Atlas B2B"] : ["restart", "Start again"]
   if (c.think) return null
   if (c.phase === "building") return ["skip", c.sort ? "Finish preparing" : "Skip the wait"]
@@ -810,6 +834,10 @@ export class Atlas {
     if (a === "fill") {
       c.comp = v
       this.host.focus("c")
+      return draw()
+    }
+    if (a === "chat") {
+      if (st.au) st.au.chat = !st.au.chat
       return draw()
     }
     if (a === "send") return this.send(v as "c" | "d")
