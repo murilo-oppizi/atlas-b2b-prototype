@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   IconArrowRight,
   IconBriefcase,
@@ -18,6 +18,7 @@ import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 
 import { Matching } from "./match-views"
+import { Num } from "./num"
 
 type StepState = "done" | "current" | "next"
 
@@ -179,6 +180,29 @@ const PLAN_ICONS: Record<string, React.ReactNode> = {
   Matching: <IconHome />,
 }
 
+/**
+ * A word every 120ms, about 8 a second. Slower than the conversation (22 a second): a value here is
+ * two to four words, and at that pace it would be over before it is seen to be written.
+ */
+const WORD_MS = 120
+
+/** A value the last answer filled, written out word by word as Atlas's answers are, `from` ms after the first row. */
+function Written({ text, from }: { text: string; from: number }) {
+  return (
+    <>
+      {/* Read out whole; the words that appear one by one are for the eye only. */}
+      <span className="sr-only">{text}</span>
+      <span aria-hidden="true">
+        {text.split(" ").map((word, i) => (
+          <span key={i} className="word-in" style={{ animationDelay: from + i * WORD_MS + "ms" }}>
+            {word}{" "}
+          </span>
+        ))}
+      </span>
+    </>
+  )
+}
+
 /** The view of the first step: what Atlas has understood so far. A row with no answer yet shows a short bar. */
 function PlanRows({ rows }: { rows: PlanRow[] }) {
   // Which rows the last answer filled or changed. They are marked until the next answer changes the plan again.
@@ -215,8 +239,12 @@ function PlanRows({ rows }: { rows: PlanRow[] }) {
               </>
             ) : (
               <>
-                {value}
-                {note && <span className="text-muted-foreground ml-2 font-normal">{note}</span>}
+                {at < 0 ? value : <Written text={value} from={at * 180} />}
+                {note && (
+                  <span className="text-muted-foreground ml-2 font-normal">
+                    {at < 0 ? note : <Written text={note} from={at * 180 + value.split(" ").length * WORD_MS} />}
+                  </span>
+                )}
               </>
             )}
           </Row>
@@ -250,13 +278,37 @@ function Count({ value, unit, aside }: { value: string; unit: string; aside: str
  */
 
 /** A figure of the finished build: a grey label, the number large, and a quiet note under it. */
-function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+function Figure({ label, value, note }: { label: string; value: React.ReactNode; note: string }) {
   return (
     <div className="flex min-w-0 flex-col px-4 first:pl-0 last:pr-0">
       {/* No icon here: the label has a third of the card, and the icons stay with the rows of the plan. */}
       <dt className="text-muted-foreground truncate text-sm">{label}</dt>
       <dd className="mt-1 text-2xl leading-8 font-semibold tracking-tight tabular-nums">{value}</dd>
       <dd className="text-muted-foreground truncate text-xs">{note}</dd>
+    </div>
+  )
+}
+
+/** The builds whose result has been counted up once already: a card opened again shows its figures still. */
+const COUNTED = new WeakSet<Client>()
+
+/**
+ * What the build gave, as three figures side by side with a line between them: the numbers lead.
+ * This is where the client first learns them, so here they count up, one after the other, once.
+ */
+function Result({ c, n }: { c: Client; n: number }) {
+  const [intro] = useState(() => !COUNTED.has(c))
+  useEffect(() => void COUNTED.add(c), [c])
+  const home = SC[c.sc].home
+  return (
+    <div className="grid grid-cols-3 divide-x py-3">
+      <Figure label="People found" value={<Num value={n} intro={intro} delay={250} />} note="at 50 companies" />
+      <Figure
+        label="Home match"
+        value={<Num value={Math.round((100 * home) / n)} suffix="%" intro={intro} delay={370} />}
+        note={num(home) + " people"}
+      />
+      <Figure label="Tokens used" value={<Num value={n} intro={intro} delay={490} />} note="1 per person found" />
     </div>
   )
 }
@@ -381,16 +433,7 @@ export function SidePanel({
   const k = au ? counts(au) : { n, home: SC[c.sc].home }
   return (
     <Side {...side} title="Your audience" hint="Built and saved in Audiences.">
-      {/* What the build gave, as three figures side by side with a line between them: the numbers lead. */}
-      <div className="grid grid-cols-3 divide-x py-3">
-        <Figure label="People found" value={num(n)} note="at 50 companies" />
-        <Figure
-          label="Home match"
-          value={Math.round((100 * SC[c.sc].home) / n) + "%"}
-          note={num(SC[c.sc].home) + " people"}
-        />
-        <Figure label="Tokens used" value={num(n)} note="1 per person found" />
-      </div>
+      <Result c={c} n={n} />
       {au && (
         <>
           <div role="presentation" className="my-2 border-t" />

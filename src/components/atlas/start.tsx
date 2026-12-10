@@ -46,7 +46,10 @@ export function Start({
   onChange,
   onSend,
   onIdea,
+  leaving,
 }: {
+  /** The first message is sent: all but the field fades, and the field goes on to the conversation. */
+  leaving?: boolean
   value: string
   file: string | null
   onRemoveFile: () => void
@@ -58,7 +61,7 @@ export function Start({
   const ready = !!value.trim() || !!file
   return (
     <div className="bg-canvas quiet-scrollbar flex min-w-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-12 pb-[9vh]">
-      <div className="m-auto w-full max-w-[640px] text-center">
+      <div className={cn("m-auto w-full max-w-[640px] text-center", leaving && "start-leave")}>
         <Mark />
         <h1 className="mt-6 text-[32px] leading-10 font-semibold tracking-tight text-balance">Who do you want to reach?</h1>
         <p className="text-muted-foreground mx-auto mt-2 max-w-[470px] text-base">
@@ -66,9 +69,10 @@ export function Start({
         </p>
 
         <div
+          data-start-field
           className={cn(
             "bg-outline-bg border-input mt-8 rounded-lg border text-left shadow-sm",
-            "transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:shadow-[var(--ds-shadow-sm),var(--ds-focus-default)]"
+            "transition-[border-color,box-shadow] duration-fast focus-within:border-ring focus-within:shadow-[var(--ds-shadow-sm),var(--ds-focus-default)]"
           )}
         >
           {file && (
@@ -120,7 +124,7 @@ export function Start({
                 key={idea.text}
                 type="button"
                 onClick={() => onIdea(idea.text)}
-                className="focus-ring bg-outline-bg flex flex-col items-start gap-3 rounded-md border p-4 text-left text-sm shadow-sm transition-shadow duration-150 hover:shadow-md active:opacity-60"
+                className="focus-ring bg-outline-bg flex flex-col items-start gap-3 rounded-md border p-4 text-left text-sm shadow-sm transition-shadow duration-fast hover:shadow-md active:opacity-60"
               >
                 <span className="bg-brand-subtle text-brand-solid flex size-8 items-center justify-center rounded-md">
                   <Icon className="size-4" />

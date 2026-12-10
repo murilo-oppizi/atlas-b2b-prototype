@@ -156,7 +156,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "bg-card flex h-full shrink-0 flex-col shadow-[inset_-1px_0_0_0_var(--ds-interaction-border)] transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+        "bg-card flex h-full shrink-0 flex-col shadow-[inset_-1px_0_0_0_var(--ds-interaction-border)] transition-[width] duration-slow ease-enter",
         collapsed ? "w-[72px]" : "w-[280px]"
       )}
     >

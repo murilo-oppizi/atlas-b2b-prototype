@@ -13,7 +13,7 @@ export function Input({
     <label
       className={cn(
         "bg-outline-bg border-input flex h-9 items-center gap-2 rounded-md border px-[11px] shadow-xs",
-        "transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:shadow-[var(--ds-shadow-xs),var(--ds-focus-default)]",
+        "transition-[border-color,box-shadow] duration-fast focus-within:border-ring focus-within:shadow-[var(--ds-shadow-xs),var(--ds-focus-default)]",
         "text-muted-foreground [&_svg]:size-4 [&_svg]:shrink-0",
         className
       )}

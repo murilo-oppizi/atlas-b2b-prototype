@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from "react"
+
 import { cn } from "@/lib/utils"
 
 /**
@@ -6,6 +8,9 @@ import { cn } from "@/lib/utils"
  * neutral/muted-foreground; the active one is on interaction/outline-background with shadow/sm
  * and its text in surface/foreground. The track hugs its triggers here; the library's also
  * comes filling its width.
+ *
+ * The active tab's white face is one piece that slides from tab to tab in 0.2s and takes each
+ * one's width, where the library's is drawn on the tab itself and so jumps.
  */
 export function Tabs<T extends string>({
   value,
@@ -16,11 +21,32 @@ export function Tabs<T extends string>({
   value: T
   onValueChange: (value: T) => void
   /** `count`: how many are behind the tab, shown after its label in a lighter weight. */
-  options: { value: T; label: string; count?: number }[]
+  options: { value: T; label: string; count?: React.ReactNode }[]
   "aria-label": string
 }) {
+  const track = useRef<HTMLDivElement>(null)
+  // Where the active tab is in the track. Measured after every render: a label or a count can change its width.
+  const [face, setFace] = useState<{ left: number; width: number } | null>(null)
+  // The face is placed without motion the first time, and moves from then on.
+  const [moving, setMoving] = useState(false)
+  useLayoutEffect(() => {
+    const tab = track.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!tab) return
+    if (!face || face.left !== tab.offsetLeft || face.width !== tab.offsetWidth) setFace({ left: tab.offsetLeft, width: tab.offsetWidth })
+    else if (!moving) setMoving(true)
+  })
   return (
-    <div role="tablist" aria-label={ariaLabel} className="bg-muted inline-flex h-9 shrink-0 items-center rounded-lg p-1">
+    <div ref={track} role="tablist" aria-label={ariaLabel} className="bg-muted relative inline-flex h-9 shrink-0 items-center rounded-lg p-1">
+      {face && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "bg-outline-bg pointer-events-none absolute top-1 bottom-1 left-0 rounded-md shadow-sm",
+            moving && "transition-[transform,width] duration-base ease-enter motion-reduce:transition-none"
+          )}
+          style={{ width: face.width, transform: "translateX(" + face.left + "px)" }}
+        />
+      )}
       {options.map((option) => {
         const active = value === option.value
         return (
@@ -43,17 +69,13 @@ export function Tabs<T extends string>({
               tabs?.[options.indexOf(next)]?.focus()
             }}
             className={cn(
-              "flex h-full items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-sm font-medium whitespace-nowrap outline-none transition-[color,background-color,box-shadow]",
+              "relative flex h-full items-center justify-center gap-1.5 rounded-md border border-transparent px-2 text-sm font-medium whitespace-nowrap outline-none transition-colors duration-base",
               "focus-visible:border-ring focus-visible:shadow-[var(--ds-focus-default)]",
-              active ? "bg-outline-bg text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
             {option.label}
-            {option.count !== undefined && (
-              <span className={cn("font-normal tabular-nums", active && "text-muted-foreground")}>
-                {option.count.toLocaleString("en-US")}
-              </span>
-            )}
+            {option.count !== undefined && <span className={cn("font-normal tabular-nums", active && "text-muted-foreground")}>{option.count}</span>}
           </button>
         )
       })}

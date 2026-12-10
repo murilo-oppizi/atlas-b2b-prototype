@@ -42,7 +42,7 @@ export function Bubble({
           <span
             className={cn(
               "text-muted-foreground pointer-events-none absolute top-full mt-1 text-xs font-normal whitespace-nowrap opacity-0",
-              "transition-opacity duration-150 group-hover/bubble:opacity-100",
+              "transition-opacity duration-fast group-hover/bubble:opacity-100",
               align === "end" ? "right-1" : variant === "ghost" ? "left-0" : "left-1"
             )}
           >

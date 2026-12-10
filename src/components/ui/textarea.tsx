@@ -8,7 +8,7 @@ export function Textarea({ className, ...props }: React.ComponentProps<"textarea
     <textarea
       className={cn(
         "bg-outline-bg border-input text-foreground placeholder:text-muted-foreground w-full resize-none rounded-md border px-[11px] py-[7px] text-sm outline-none",
-        "transition-[border-color,box-shadow] duration-150",
+        "transition-[border-color,box-shadow] duration-fast",
         "focus-visible:border-ring focus-visible:shadow-[var(--ds-focus-default)]",
         className
       )}

@@ -28,7 +28,7 @@ export function AiRing({ children }: { children: React.ReactNode }) {
   const layer =
     "ai-glow absolute -inset-px rounded-[calc(var(--ds-radius-md)+1px)] [--glow-speed:3.5s]"
   return (
-    <div className="relative shrink-0 transition-opacity duration-150 has-[button:active]:opacity-60">
+    <div className="relative shrink-0 transition-opacity duration-fast has-[button:active]:opacity-60">
       <span aria-hidden="true" className={`${layer} opacity-50 blur-[3px]`} />
       <span aria-hidden="true" className={layer} />
       {children}

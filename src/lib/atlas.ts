@@ -463,6 +463,7 @@ function audSay(u: Audience, t: string) {
     u.comp = "Put everyone back."
   } else if (only) {
     u.mode = "home"
+    u.saved = false
     m = "Done: letters at home only. "
   } else {
     u.dock.push(A("In this prototype I can remove a function or keep a level: try “Remove the communications people”."))
@@ -471,7 +472,9 @@ function audSay(u: Audience, t: string) {
   }
   u.show = 12
   const q = counts(u)
-  u.dock.push(A(m + q.n + " people: " + q.home + " at home, " + q.off + " at the office, " + q.out + " without a letter. No token used."))
+  // With homes only, the people matched at their office get no letter either.
+  const split = u.mode === "home" ? q.home + " get the letter at home, " + (q.off + q.out) + " get none" : q.home + " at home, " + q.off + " at the office, " + q.out + " without a letter"
+  u.dock.push(A(m + q.n + " people: " + split + ". No token used."))
 }
 
 export const OLD: [string, number, string][] = [

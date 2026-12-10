@@ -40,7 +40,7 @@ export function Select({
         aria-label={ariaLabel}
         className={cn(
           "bg-outline-bg border-input text-foreground flex w-full items-center gap-2 rounded-md border px-[11px] text-left text-sm outline-none select-none",
-          "transition-[border-color,box-shadow,background-color] duration-150",
+          "transition-[border-color,box-shadow,background-color] duration-fast",
           "hover:bg-accent/60 focus-visible:border-ring focus-visible:shadow-[var(--ds-focus-default)] data-[popup-open]:border-ring data-[popup-open]:shadow-[var(--ds-focus-default)]",
           "data-[disabled]:text-muted-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
           size === "md" ? "h-9" : "h-8",
@@ -64,7 +64,7 @@ export function Select({
           <SelectPrimitive.Popup
             className={cn(
               "bg-popover text-popover-foreground max-h-[min(var(--available-height),320px)] min-w-[var(--anchor-width)] origin-[var(--transform-origin)] overflow-y-auto rounded-sm border p-1 shadow-md outline-none",
-              "transition-[opacity,scale] duration-150",
+              "transition-[opacity,scale] duration-fast",
               "data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0"
             )}
           >

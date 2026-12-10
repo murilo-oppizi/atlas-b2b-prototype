@@ -45,7 +45,7 @@ export function Button({
       type={type}
       className={cn(
         "focus-ring inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap select-none",
-        "transition-[background-color,box-shadow,opacity,color,border-color] duration-150",
+        "transition-[background-color,box-shadow,opacity,color,border-color] duration-fast",
         "active:opacity-60 disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0",
         VARIANTS[variant],
         SIZES[size],

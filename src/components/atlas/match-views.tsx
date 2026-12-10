@@ -185,7 +185,7 @@ export function Matching({
         ref={canvas}
         role="img"
         aria-label={label}
-        className="block w-full transition-[aspect-ratio] duration-200 ease-out motion-reduce:transition-none"
+        className="block w-full transition-[aspect-ratio] duration-base ease-enter motion-reduce:transition-none"
         style={{ aspectRatio: `${GRID_COLS} / ${rows}` }}
       />
       {/* Never shown: the canvas reads its four colours from these. */}

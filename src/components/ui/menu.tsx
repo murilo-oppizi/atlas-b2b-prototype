@@ -22,7 +22,7 @@ export function MenuContent({
         <MenuPrimitive.Popup
           className={cn(
             "bg-popover text-popover-foreground min-w-48 origin-[var(--transform-origin)] rounded-md border p-1 shadow-md outline-none",
-            "transition-[opacity,scale] duration-150",
+            "transition-[opacity,scale] duration-fast",
             "data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0",
             className
           )}

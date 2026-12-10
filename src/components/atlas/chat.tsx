@@ -1,11 +1,12 @@
-import { IconArrowUp, IconCheck, IconLoader2, IconPaperclip, IconX } from "@tabler/icons-react"
-import { useEffect, useReducer, useRef, useState } from "react"
+import { IconArrowDown, IconArrowUp, IconCheck, IconLoader2, IconPaperclip, IconX } from "@tabler/icons-react"
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 
 import { Attachment } from "@/components/ui/attachment"
 import { Bubble } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
 import { Marker } from "@/components/ui/marker"
 import type { Msg } from "@/lib/atlas"
+import { MOTION } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 /** "target-accounts-q1.csv · 50 rows" is a file name and what it holds. */
@@ -148,7 +149,11 @@ function MsgView({ m, onWritten }: { m: Msg; onWritten: () => void }) {
   )
 }
 
-/** The conversation. It stays scrolled to its last message, also while one is being written. */
+/**
+ * The conversation. It follows its last message, also while one is being written, for as long as
+ * the reader is at the end of it. Scrolled up to read, they are left there, and a button brings
+ * them back to the latest.
+ */
 export function Thread({
   msgs,
   think,
@@ -200,16 +205,42 @@ export function Thread({
     </Marker>
   )
 
-  useEffect(() => {
+  // Once the card that asked for the go is answered it does not just vanish: it is kept for the
+  // third of a second it takes to fold away, under the line that records the answer.
+  const had = useRef<React.ReactNode>(null)
+  const fold = useRef(0)
+  const [leaving, setLeaving] = useState<React.ReactNode>(null)
+  useEffect(() => () => clearTimeout(fold.current), [])
+  useLayoutEffect(() => {
+    if (!children && had.current && !noMotion()) {
+      setLeaving(had.current)
+      fold.current = window.setTimeout(() => setLeaving(null), MOTION.slow + 20)
+    }
+    had.current = children || null
+  })
+
+  // Whether the reader is at the end of the thread, and whether something arrived while they were not.
+  const stick = useRef(true)
+  const [away, setAway] = useState(false)
+  const follow = () => {
     const el = box.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (stick.current) el.scrollTop = el.scrollHeight
+    else setAway(true)
+  }
+  const sent = msgs[msgs.length - 1]?.k === "u"
+
+  useEffect(() => {
+    // What the reader sends themselves is always brought into view.
+    if (sent) stick.current = true
+    follow()
   }, [msgs.length, !!think, tail])
 
   // While an answer is written the thread grows a word at a time: follow it.
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const watch = new MutationObserver(() => (el.scrollTop = el.scrollHeight))
+    const watch = new MutationObserver(follow)
     watch.observe(el, { childList: true, subtree: true })
     return () => watch.disconnect()
   }, [])
@@ -217,6 +248,11 @@ export function Thread({
   return (
     <div
       ref={box}
+      onScroll={(event) => {
+        const el = event.currentTarget
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+        if (stick.current) setAway(false)
+      }}
       className={cn("quiet-scrollbar flex min-h-0 w-full flex-1 flex-col gap-6 overflow-y-auto pb-5", className)}
       aria-live="polite"
     >
@@ -246,6 +282,30 @@ export function Thread({
       )}
       {think === true && <p className="think-blink text-muted-foreground shrink-0 text-sm">Thinking...</p>}
       {tail && !asking && children}
+      {leaving && (
+        <div className="card-out" aria-hidden="true">
+          {/* A plain box between the two: the card's own padding would keep the row from folding to nothing. */}
+          <div>{leaving}</div>
+        </div>
+      )}
+      {away && (
+        // Pinned to the bottom of what is visible, and no taller than nothing: it takes no room in the thread.
+        <div className="sticky bottom-0 -mt-6 flex h-0 shrink-0 justify-center">
+          <Button
+            variant="outline"
+            size="xs"
+            className="fade-rise absolute bottom-0 rounded-full shadow-sm"
+            onClick={() => {
+              stick.current = true
+              setAway(false)
+              box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" })
+            }}
+          >
+            <IconArrowDown />
+            Latest
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -334,7 +394,7 @@ export function Composer({
     <div
       className={cn(
         "bg-outline-bg border-input flex w-full shrink-0 flex-col gap-2 rounded-md border py-1.5 pr-1.5 pl-3 shadow-xs",
-        "transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:shadow-[var(--ds-shadow-xs),var(--ds-focus-default)]"
+        "transition-[border-color,box-shadow] duration-fast focus-within:border-ring focus-within:shadow-[var(--ds-shadow-xs),var(--ds-focus-default)]"
       )}
     >
       {file && (

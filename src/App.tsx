@@ -1,10 +1,11 @@
-import { useEffect, useReducer, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 
 import { AudiencePage } from "@/components/atlas/audience"
 import { AudiencesPage } from "@/components/atlas/audiences"
 import { Composer, Thread } from "@/components/atlas/chat"
 import { Dialogs } from "@/components/atlas/dialogs"
 import { GoCard } from "@/components/atlas/go-card"
+import { still } from "@/components/atlas/num"
 import { SidePanel } from "@/components/atlas/plan"
 import { Start } from "@/components/atlas/start"
 import { PrototypeStrip } from "@/components/prototype-strip"
@@ -12,6 +13,36 @@ import { Header } from "@/components/shell/header"
 import { Sidebar } from "@/components/shell/sidebar"
 import { Toaster, toast } from "@/components/ui/toast"
 import { Atlas, clientPlan, num, tokNow, buildTxt } from "@/lib/atlas"
+import { MOTION } from "@/lib/motion"
+import { cn } from "@/lib/utils"
+
+/** How long the start screen takes to leave once the first message is sent. */
+const LEAVE_MS = MOTION.base
+
+/**
+ * From the start screen to the conversation, without a cut and without a show. The first message
+ * is sent: the start screen fades for a fifth of a second (`leaving`), then the conversation
+ * fades in (`fresh`). Nothing travels: what is to be watched is the message in the thread.
+ */
+function useHandoff(talking: boolean) {
+  const [state, setState] = useState({ shown: talking, fresh: false })
+  const [leaving, setLeaving] = useState(false)
+  useLayoutEffect(() => {
+    if (!talking || !document.querySelector("[data-start-field]") || still()) {
+      setLeaving(false)
+      return setState({ shown: talking, fresh: false })
+    }
+    setLeaving(true)
+    const id = window.setTimeout(() => {
+      setState({ shown: true, fresh: true })
+      setLeaving(false)
+      // The keyboard follows to the reply field.
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-field="c"]')?.focus({ preventScroll: true }))
+    }, LEAVE_MS)
+    return () => clearTimeout(id)
+  }, [talking])
+  return { ...state, leaving }
+}
 
 /** The engine of the prototype, and a way to draw the page again each time its state changes. */
 function useAtlas() {
@@ -56,6 +87,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false)
 
   const page = c.page === "aud" && !st.au ? "atlas" : c.page
+  const handoff = useHandoff(c.msgs.length > 0)
 
   return (
     <div className="flex h-dvh flex-col">
@@ -98,8 +130,9 @@ export default function App() {
                 onComp={(value) => atlas.setComp("d", value)}
                 onAttach={(name) => atlas.dropFile(name)}
               />
-            ) : !c.msgs.length ? (
+            ) : !c.msgs.length || !handoff.shown ? (
               <Start
+                leaving={handoff.leaving}
                 value={c.comp}
                 file={c.file}
                 onRemoveFile={() => act("rmfile")}
@@ -111,7 +144,12 @@ export default function App() {
             ) : (
               <div className="flex min-h-0 flex-1 max-[760px]:flex-col max-[760px]:overflow-y-auto">
                 {/* Atlas: one column, 480px wide, on the left while the audience is described and built (440px beside the audience, which needs the room). What it makes is on the right. */}
-                <div className="bg-background flex min-h-0 w-[480px] shrink-0 flex-col gap-4 border-r p-6 max-[1280px]:w-[440px] max-[1000px]:w-auto max-[1000px]:flex-1 max-[1000px]:border-r-0 max-[760px]:p-4">
+                <div
+                  className={cn(
+                    "bg-background flex min-h-0 w-[480px] shrink-0 flex-col gap-4 border-r p-6 max-[1280px]:w-[440px] max-[1000px]:w-auto max-[1000px]:flex-1 max-[1000px]:border-r-0 max-[760px]:p-4",
+                    handoff.fresh && "fade-in"
+                  )}
+                >
                   <Thread
                     // When the audience is ready Atlas says so here, in the message that opens its page's thread too.
                     msgs={c.phase === "done" && st.au ? [...c.msgs, ...st.au.dock] : c.msgs}

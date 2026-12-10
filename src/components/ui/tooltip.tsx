@@ -160,7 +160,7 @@ export function Tooltip({
           <TooltipPrimitive.Popup
             className={cn(
               "bg-foreground text-background w-max max-w-60 rounded-md px-3 py-1.5 text-xs font-normal text-pretty",
-              "origin-[var(--transform-origin)] transition-[opacity,scale] duration-150 motion-reduce:transition-none",
+              "origin-[var(--transform-origin)] transition-[opacity,scale] duration-fast motion-reduce:transition-none",
               "data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0",
               // Moving from one tooltip to the next swaps them without the fade.
               "data-[instant]:transition-none"

@@ -1,7 +1,8 @@
 import { IconArrowLeft, IconCheck, IconChevronDown, IconSend, IconSearch, IconSparkles2, IconX } from "@tabler/icons-react"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { Composer, Thread } from "@/components/atlas/chat"
+import { Num, still } from "@/components/atlas/num"
 import { Badge } from "@/components/ui/badge"
 import { Button, LinkButton } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -12,7 +13,8 @@ import { RadioCard } from "@/components/ui/radio-card"
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table"
 import { Tabs } from "@/components/ui/tabs"
 import { Tooltip } from "@/components/ui/tooltip"
-import { counts, letters, listOf, num, type Audience, type Dest, type Level, type Msg } from "@/lib/atlas"
+import { EASE_ENTER, MOTION } from "@/lib/motion"
+import { counts, letters, listOf, num, type Audience, type Dest, type Level, type Msg, type Person } from "@/lib/atlas"
 import { cn } from "@/lib/utils"
 
 /** Where a person's letter goes. "l": at the office, but the audience mails homes only. */
@@ -22,62 +24,97 @@ export function DestBadge({ d }: { d: Dest | "l" }) {
   return <span className="text-muted-foreground text-xs font-medium">{d === "l" ? "Left out" : "No letter"}</span>
 }
 
-const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+/** How long a person who left the audience takes to fade from the table. */
+const OUT_MS = MOTION.base
+const NONE: ReadonlySet<string> = new Set()
 
-/** A number that counts up to its value once, fast then settling, when the page assembles itself. */
-function CountUp({ to, run, delay, suffix = "" }: { to: number; run: boolean; delay: number; suffix?: string }) {
-  const [v, setV] = useState(run && !still() ? 0 : null)
-  const live = v !== null
-  useEffect(() => {
-    if (!live) return
-    const DURATION = 1500
-    let raf = 0
-    const t0 = performance.now() + delay
-    const frame = (now: number) => {
-      const x = Math.max(0, Math.min(1, (now - t0) / DURATION))
-      if (x >= 1) return setV(null)
-      // Ease-out-expo: most of the way in the first third, then it settles on the number.
-      setV(Math.round(to * (1 - Math.pow(2, -10 * x))))
-      raf = requestAnimationFrame(frame)
+/**
+ * The rows of the table across a change to who is in the audience (asked of Atlas, removed by
+ * hand, undone). Who left fades out where they were; then the rows that stay slide to their new
+ * place and who is new fades in. Searching, a tab or "Show more" change the rows at once: `sig`
+ * says who is in the audience, and only its change is played.
+ */
+function useEdit(rows: Person[], sig: string, box: React.RefObject<HTMLElement | null>) {
+  const [leave, setLeave] = useState<{ rows: Person[]; gone: Set<string> } | null>(null)
+  const [fresh, setFresh] = useState(NONE)
+  const last = useRef({ rows, sig })
+  const tops = useRef(new Map<string, number>())
+  const slide = useRef(false)
+  const timers = useRef<number[]>([])
+  const shown = leave ? leave.rows : rows
+
+  useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  // Before the browser paints: the rows as they were are put back for the time it takes to fade.
+  useLayoutEffect(() => {
+    const was = last.current
+    last.current = { rows, sig }
+    if (was.sig !== sig && !still()) {
+      const now = new Set(rows.map((p) => p.n))
+      const before = new Set(was.rows.map((p) => p.n))
+      const gone = new Set(was.rows.filter((p) => !now.has(p.n)).map((p) => p.n))
+      setFresh(new Set(rows.filter((p) => !before.has(p.n)).map((p) => p.n)))
+      timers.current.push(window.setTimeout(() => setFresh(NONE), OUT_MS + 900))
+      if (gone.size) {
+        setLeave({ rows: was.rows, gone })
+        timers.current.push(
+          window.setTimeout(() => {
+            slide.current = true
+            setLeave(null)
+          }, OUT_MS)
+        )
+        return
+      }
+      slide.current = true
     }
-    raf = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(raf)
-  }, [live, to, delay])
-  return num(v ?? to) + suffix
+    const els = box.current?.querySelectorAll<HTMLElement>("tbody tr") ?? []
+    const next = new Map<string, number>()
+    shown.forEach((p, i) => els[i] && next.set(p.n, els[i].offsetTop))
+    if (slide.current && !leave) {
+      slide.current = false
+      // Each row that stays starts from where it was and slides to where it is now.
+      shown.forEach((p, i) => {
+        const a = tops.current.get(p.n)
+        const b = next.get(p.n)
+        if (a === undefined || b === undefined || a === b) return
+        for (const td of Array.from(els[i].children))
+          td.animate([{ transform: "translateY(" + (a - b) + "px)" }, { transform: "none" }], {
+            duration: MOTION.slow,
+            easing: EASE_ENTER,
+          })
+      })
+    }
+    tops.current = next
+  })
+
+  const motion = (name: string) => (leave ? (leave.gone.has(name) ? "row-out" : undefined) : fresh.has(name) ? "row-in" : undefined)
+  return { rows: shown, motion }
 }
 
-/** How many rows of the table have arrived: one at a time while the page assembles itself, then all. */
-function useStream(run: boolean, first: number, waiting: boolean) {
-  const [n, setN] = useState(run && !still() ? 0 : Infinity)
+/** How long Atlas takes to slide in beside the audience, and out again. */
+const PANEL_MS = MOTION.slow
+
+/** True while `on`, and for `ms` after: what is closing stays on the page until it has slid away. */
+function useLinger(on: boolean, ms: number) {
+  const [kept, setKept] = useState(on)
   useEffect(() => {
-    if (n === Infinity || waiting) return
-    if (n >= first) return setN(Infinity)
-    const id = setTimeout(() => setN(n + 1), n === 0 ? 900 : 140)
+    if (on) return setKept(true)
+    const id = window.setTimeout(() => setKept(false), ms)
     return () => clearTimeout(id)
-  }, [n, first, waiting])
-  return n
+  }, [on, ms])
+  return on || kept
 }
 
-/** A part of the page that comes into focus as it arrives: from a blur, a little lower, `ms` after the first. */
-const arrive = (on: boolean, ms: number) =>
-  on ? { className: "blur-in", style: { animationDelay: ms + "ms" } } : { className: undefined, style: undefined }
-
-/** A figure in its card: what it counts on top, the number under it, large. The usual big-number card. */
-function Stat({
-  value,
-  label,
-  className,
-  style,
-}: {
-  value: React.ReactNode
-  label: string
-  className?: string
-  style?: React.CSSProperties
-}) {
+/**
+ * A figure in its card: what it counts on top, the number under it, large. The usual big-number
+ * card. When the figure changes it counts to its new value; the card itself stays as it is.
+ */
+function Stat({ value, suffix, label }: { value: number; suffix?: string; label: string }) {
   return (
-    <Card className={cn("min-w-0 gap-1", className)} style={style}>
+    <Card className="min-w-0 gap-1">
       <span className="text-muted-foreground truncate text-sm">{label}</span>
-      <span className="text-2xl leading-8 font-semibold tracking-tight tabular-nums">{value}</span>
+      <span className="text-2xl leading-8 font-semibold tracking-tight tabular-nums">
+        <Num value={value} suffix={suffix} />
+      </span>
     </Card>
   )
 }
@@ -111,24 +148,35 @@ export function AudiencePage({
   const filtered = !!a.q || a.lvl !== "all"
   // The filter is by what is known for every person, whatever was searched: where the letter goes.
   // Each tab carries its count, so the split between home and office is said once, here.
-  const places: { value: Level; label: string; count: number }[] = [
-    { value: "all", label: "All", count: k.n },
-    { value: "h", label: "Home", count: k.home },
-    { value: "o", label: "Office", count: k.off },
-    { value: "x", label: "No letter", count: k.out },
+  // With homes only, the people matched at their office are left out: their tab says so, as their
+  // rows do. The counts move to their new value when the audience changes.
+  const places: { value: Level; label: string; count: React.ReactNode }[] = [
+    { value: "all", label: "All", count: <Num value={k.n} /> },
+    { value: "h", label: "Home", count: <Num value={k.home} /> },
+    { value: "o", label: a.mode === "home" ? "Left out" : "Office", count: <Num value={k.off} /> },
+    { value: "x", label: "No letter", count: <Num value={k.out} /> },
   ]
-  // Opened as the build ends, the page assembles itself, part by part. Opened later, it is simply there.
+  // Opened as the build ends, the page fades in, once and whole: its numbers were just counted on
+  // the card that led here, so nothing is counted or dealt out again. Opened later, it is simply there.
   const [intro] = useState(a.boot)
-  const arrived = Math.min(shown, useStream(intro, shown, false))
+  const column = useRef<HTMLDivElement>(null)
+  const panel = useLinger(a.chat, PANEL_MS)
+  const edit = useEdit(list.slice(0, shown), a.view + "/" + a.comm + "/" + Object.keys(a.rm).length, column)
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 max-[760px]:flex-col max-[760px]:overflow-y-auto">
-      <div className="quiet-scrollbar flex min-w-0 flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto p-8 max-[760px]:overflow-visible max-[760px]:p-4">
+      <div
+        ref={column}
+        className={cn(
+          "quiet-scrollbar flex min-w-0 flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto p-8 max-[760px]:overflow-visible max-[760px]:p-4",
+          intro && "fade-in"
+        )}
+      >
         {/*
           Back to the page this one was opened from: a muted link with a left arrow, flush with the
           name's left edge and 8px above it.
         */}
-        <div className={cn("-mb-3 flex shrink-0", intro && "blur-in")}>
+        <div className="-mb-3 flex shrink-0">
           <button
             type="button"
             onClick={() => onAct("page:audiences")}
@@ -140,7 +188,7 @@ export function AudiencePage({
         </div>
 
         {/* The name on the left, what can be done with the audience on the right, on the name's line. */}
-        <div className={cn("flex shrink-0 flex-col gap-1", intro && "blur-in")}>
+        <div className="flex shrink-0 flex-col gap-1">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-[300px] flex-1 flex-col max-sm:min-w-0">
             <input
@@ -152,7 +200,7 @@ export function AudiencePage({
               onChange={(event) => onName(event.target.value)}
               className={cn(
                 "-ml-2 w-full truncate rounded-md border border-transparent bg-transparent px-[7px] py-0.5 text-2xl leading-8 font-semibold outline-none",
-                "placeholder:text-muted-foreground hover:border-input transition-[border-color,box-shadow,background-color] duration-150",
+                "placeholder:text-muted-foreground hover:border-input transition-[border-color,box-shadow,background-color] duration-fast",
                 "focus:bg-outline-bg focus:border-ring focus:shadow-[var(--ds-focus-default)]",
                 "aria-invalid:border-destructive"
               )}
@@ -220,22 +268,17 @@ export function AudiencePage({
         <p className="text-muted-foreground text-sm">Built with Atlas B2B for {num(a.tok)} tokens</p>
         </div>
 
-        {/* Four figures, each said once on the page. They arrive one after the other and count up to what was found. */}
+        {/* Four figures, each said once on the page. They are still when the page opens and move when the audience changes. */}
         <div className="grid shrink-0 grid-cols-4 gap-3 max-sm:grid-cols-2">
-          <Stat {...arrive(intro, 150)} value={<CountUp to={k.n} run={intro} delay={350} />} label="People" />
-          <Stat {...arrive(intro, 230)} value={<CountUp to={50} run={intro} delay={430} />} label="Companies" />
-          <Stat
-            {...arrive(intro, 310)}
-            value={<CountUp to={Math.round((100 * k.home) / k.n)} suffix="%" run={intro} delay={510} />}
-            label="Home match rate"
-          />
+          <Stat value={k.n} label="People" />
+          <Stat value={50} label="Companies" />
+          <Stat value={Math.round((100 * k.home) / k.n)} suffix="%" label="Home match rate" />
           {/* The one figure the choice under it changes. */}
-          <Stat {...arrive(intro, 390)} value={<CountUp to={letters(a)} run={intro} delay={590} />} label="Letters to send" />
+          <Stat value={letters(a)} label="Letters to send" />
         </div>
 
         <div
-          {...arrive(intro, 520)}
-          className={cn("flex shrink-0 gap-3 max-sm:flex-col", intro && "blur-in")}
+          className="flex shrink-0 gap-3 max-sm:flex-col"
           role="radiogroup"
           aria-label="Where letters go"
         >
@@ -264,7 +307,7 @@ export function AudiencePage({
             </Button>
           </div>
         ) : (
-          <div {...arrive(intro, 650)} className={cn("flex shrink-0 flex-wrap items-center gap-2", intro && "blur-in")}>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Input
               type="search"
               aria-label="Search this audience"
@@ -281,10 +324,7 @@ export function AudiencePage({
         )}
 
         {/* Beside the chat the page can be narrow: the table keeps its width and scrolls sideways. */}
-        <Table
-          className={cn("quiet-scrollbar [&>table]:min-w-[640px]", intro && "blur-in")}
-          style={intro ? { animationDelay: "780ms" } : undefined}
-        >
+        <Table className="quiet-scrollbar [&>table]:min-w-[640px]">
           <THead>
             <TR>
               <TH className="w-10 pr-0" />
@@ -295,10 +335,10 @@ export function AudiencePage({
             </TR>
           </THead>
           <TBody>
-            {list.slice(0, arrived).map((p) => {
+            {edit.rows.map((p) => {
               const on = !!a.pick[p.n]
               return (
-                <TR key={p.n} selected={on} className={intro ? "row-in" : undefined}>
+                <TR key={p.n} selected={on} className={edit.motion(p.n)}>
                   <TD className="w-10 pr-0">
                     <Checkbox checked={on} onCheckedChange={() => onAct("pick:" + p.n)} aria-label={"Select " + p.n} />
                   </TD>
@@ -324,12 +364,9 @@ export function AudiencePage({
         </Table>
 
         {/* Under the table: how many rows are shown on the left, the button for more on the right. */}
-        <div
-          {...arrive(intro, 900)}
-          className={cn("flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2", intro && "blur-in")}
-        >
-          <p className="text-muted-foreground text-sm">
-            Showing {arrived} of {filtered ? list.length : k.n}
+        <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="text-muted-foreground text-sm tabular-nums">
+            Showing {shown} of <Num value={filtered ? list.length : k.n} />
             {a.undo && (
               <>
                 {" · "}
@@ -347,8 +384,16 @@ export function AudiencePage({
 
       {/* Atlas stays on the left, where the conversation was while the audience was built, and
           the thread goes on from it: what is made is always on the right. */}
-      {a.chat && (
-      <aside className="blur-in bg-background order-first flex min-h-0 w-[440px] shrink-0 flex-col border-r max-[1000px]:hidden">
+      {/*
+        Opened or closed, the panel does not jump: its place grows from nothing to 440px in 0.35s, the
+        panel slides in from the left edge with it, and the audience gives way at the same pace.
+      */}
+      <div
+        className="order-first flex min-h-0 shrink-0 justify-end overflow-hidden transition-[width] duration-slow ease-enter motion-reduce:transition-none max-[1000px]:hidden"
+        style={{ width: a.chat ? 440 : 0 }}
+      >
+      {panel && (
+      <aside className="bg-background flex min-h-0 w-[440px] shrink-0 flex-col border-r" inert={!a.chat}>
         {/* The chat's own header: what this panel is, and the way out. The thread scrolls under
             its line, so nothing is cut off in mid-air and the X does not float over the text. */}
         <header className="flex h-14 shrink-0 items-center gap-2 border-b pr-3 pl-6">
@@ -380,6 +425,7 @@ export function AudiencePage({
         </div>
       </aside>
       )}
+      </div>
     </div>
   )
 }
