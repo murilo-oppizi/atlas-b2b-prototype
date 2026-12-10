@@ -248,9 +248,10 @@ export function clientPlan(c: Client): PlanRow[] {
     ["People", ...wait(g > 0, "Marketing, brand, communications, growth")],
     ["Level", ...wait(g > 1, s.lvl)],
     ["Country", ...wait(g > 0, "United States")],
+    // The plan is the audience: who, where, and where their letters go. What it costs is not said
+    // here but on the card that asks for the go, where it is decided.
+    ["Letters", ...wait(g > 3, "Home address first", "Office when not certain")],
     ["Estimate", ...wait(g > 2, s.est)],
-    ["Cost", ...wait(g > 3, "~" + s.tok + " tokens", "1 token per person found")],
-    ["Matching", ...wait(g > 3, "Included in your plan", "No extra cost")],
   ]
 }
 

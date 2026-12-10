@@ -1,4 +1,4 @@
-import { IconBuilding, IconCircleCheckFilled, IconCoins, IconHome, IconUsers, IconWallet } from "@tabler/icons-react"
+import { IconCircleCheckFilled, IconCoins, IconWallet } from "@tabler/icons-react"
 
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -32,21 +32,6 @@ function Figure({
   )
 }
 
-/** One thing known about the audience: an icon in a muted tile, a short title, and a line under it. */
-function Item({ icon, title, note }: { icon: React.ReactNode; title: string; note: string }) {
-  return (
-    <li className="flex items-center gap-3">
-      <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4">
-        {icon}
-      </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">{title}</span>
-        <span className="text-muted-foreground text-xs">{note}</span>
-      </span>
-    </li>
-  )
-}
-
 /**
  * A secondary fact of the card: a small label with a 14px icon before it, in the same grey, then
  * the value in medium weight and a line about it. The icon is part of the label's line, so the
@@ -66,11 +51,11 @@ function Fact({ icon, label, value, note }: { icon: React.ReactNode; label: stri
 }
 
 /**
- * The final go, at the end of the conversation. It is about the audience first: the estimate is
- * the one large figure, and under it three items with an icon each (the companies, the people,
- * where the letters go), all of it known from the conversation. The cost comes second, as two small facts under a line (the cost,
- * and the balance after), and once more on the button, where the client commits to it. The
- * detail of the plan is in the Plan panel beside the conversation, and is not repeated here.
+ * The final go, at the end of the conversation. It is the decision, and only that: the estimate
+ * is the one large figure, since the cost comes from it (a token is a person found), then the
+ * cost and the balance after under a line, and the cost once more on the button, where the client
+ * commits to it. What the audience is made of is in the Plan panel beside the conversation and
+ * in Atlas's sentence above, and is not repeated here; the Plan in turn says nothing of the cost.
  *
  * With too few tokens the card is about the cost, since that is what stops the build: the balance
  * and the cost are the two large figures above one bar that is the cost. The balance fills it in
@@ -123,12 +108,6 @@ export function GoCard({ st, onAct }: { st: State; onAct: (action: string) => vo
             {/* The same number as the cost, since a token is a person found: the two figures agree. */}
             <p className="text-2xl leading-8 font-semibold tracking-tight tabular-nums">{s.est}</p>
           </div>
-          {/* What the audience is made of, as three items: where, who, and where the letters go. */}
-          <ul className="flex flex-col gap-3">
-            <Item icon={<IconBuilding />} title="50 companies" note="United States" />
-            <Item icon={<IconUsers />} title={s.lvl} note="Marketing, brand, communications, growth" />
-            <Item icon={<IconHome />} title="Home address first" note="Office when the match is not certain" />
-          </ul>
           <dl className="grid grid-cols-2 gap-6 border-t pt-4">
             <Fact icon={<IconCoins />} label="Cost" value={cost} note={perPerson} />
             <Fact icon={<IconWallet />} label="Balance after" value={"~" + num(c.tokens - s.tok) + " tokens"} note={"of " + num(c.tokens) + " today"} />

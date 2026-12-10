@@ -4,7 +4,6 @@ import {
   IconBriefcase,
   IconBuilding,
   IconCheck,
-  IconCoins,
   IconHome,
   IconLoader2,
   IconMapPin,
@@ -176,8 +175,7 @@ const PLAN_ICONS: Record<string, React.ReactNode> = {
   Level: <IconBriefcase />,
   Country: <IconMapPin />,
   Estimate: <IconTarget />,
-  Cost: <IconCoins />,
-  Matching: <IconHome />,
+  Letters: <IconHome />,
 }
 
 /**
@@ -225,7 +223,7 @@ function PlanRows({ rows }: { rows: PlanRow[] }) {
             key={at < 0 ? label : label + seen.gen}
             label={label}
             icon={PLAN_ICONS[label]}
-            // What is searched, then what it gives and costs: two groups, one line between them.
+            // What is searched, then what it is expected to give: one line between the two.
             rule={label === "Estimate"}
             muted={value === "…"}
             fresh={at < 0 ? undefined : seen.changed.includes(label) ? "Updated" : "New"}

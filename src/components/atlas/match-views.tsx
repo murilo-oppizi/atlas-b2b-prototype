@@ -8,14 +8,17 @@ import { GRID_COLS, squaresOf, type Cell } from "@/lib/atlas"
  *
  *   Before  only outlines. A square appears for each person as they are found.
  *   During  each square takes its colour when its person is checked, from the first to the last.
- *   After   the squares move into three blocks: home, then office, then no letter.
+ *   After   the squares gather in three blocks: home, then office, then no letter. No square
+ *           travels: a wave passes over the grid from the top left, and each square it reaches
+ *           turns over, dipping small and coming back in the colour its place has in the blocks.
+ *           (Flying each square to its block made several hundred of them cross at once.)
  *
  * The grid starts as one row and gets taller as people are found, since their number is not known
  * before. It never has more than 640 squares (40 by 16). Up to 640 people a square is a person;
  * above that it stands for a round number of them (see perSquare), so the box keeps its size and
  * the whole audience is always in view. The line under the legend says what a square stands for.
  *
- * It is drawn on a canvas: at the end several hundred squares move at once.
+ * It is drawn on a canvas: at the end several hundred squares change at once.
  */
 
 const num = (n: number) => n.toLocaleString("en-US")
@@ -31,10 +34,9 @@ const KINDS: { k: Cell; label: string }[] = [
 /** Home, then office, then no letter: the order of the blocks at the end. */
 const RANK: Record<Cell, number> = { h: 0, o: 1, x: 2 }
 const GAP = 0.26 // of a cell's pitch
-const MOVE_MS = 900
+/** How long one square takes to turn over (the scale's "slow"), and how long the wave takes to cross the grid. */
+const TURN_MS = 350
 const SPREAD_MS = 1100
-
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
 export function Matching({
   cells,
@@ -74,12 +76,9 @@ export function Matching({
     const n = kinds.length
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-    // Where each square goes at the end: its place among the squares with the same answer.
-    const target = new Uint16Array(n)
-    kinds
-      .map((k, i) => [RANK[k], i])
-      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-      .forEach(([, i], place) => (target[i] = place))
+    // What each place of the grid shows at the end: the answers in blocks, home first.
+    const blocks = [...kinds].sort((a, b) => RANK[a] - RANK[b])
+    const lastRow = Math.max(1, Math.ceil(n / GRID_COLS) - 1)
 
     const seen = new Float32Array(n) // 0 to 1: the square has appeared
     const set = new Float32Array(n) // 0 to 1: the square has settled on its answer
@@ -131,22 +130,25 @@ export function Matching({
         set[i] += ((settled ? 1 : 0) - set[i]) * Math.min(1, dt * 9)
         if (seen[i] < 0.01) continue
 
-        // Its place: where it was checked, or on the way to its block.
-        let col = i % GRID_COLS
-        let row = Math.floor(i / GRID_COLS)
+        // It stays in its place. At the end the wave reaches it, sooner the nearer it is to the
+        // top left, and it turns over: small at the half, where its answer becomes its block's.
+        const col = i % GRID_COLS
+        const row = Math.floor(i / GRID_COLS)
+        let kind = kinds[i]
+        let dip = 0
         if (sortedAt) {
-          const to = target[i]
-          const wait = (to / n) * SPREAD_MS
-          const p = still ? 1 : ease(Math.max(0, Math.min(1, (t - sortedAt - wait) / MOVE_MS)))
-          col += ((to % GRID_COLS) - col) * p
-          row += (Math.floor(to / GRID_COLS) - row) * p
+          const wait = ((0.3 * col) / GRID_COLS + (0.7 * row) / lastRow) * SPREAD_MS
+          const p = still ? 1 : Math.max(0, Math.min(1, (t - sortedAt - wait) / TURN_MS))
+          if (p >= 0.5) kind = blocks[i]
+          dip = (size / 2) * 0.55 * Math.sin(Math.PI * p)
         }
         const x = col * pitch + pad
         const y = row * pitch + pad
 
         const box = (inset: number) => {
+          const d = inset + dip
           ctx.beginPath()
-          ctx.roundRect(x + inset, y + inset, size - 2 * inset, size - 2 * inset, r)
+          ctx.roundRect(x + d, y + d, size - 2 * d, size - 2 * d, Math.max(0.5, r * (1 - dip / (size / 2))))
         }
         // The outline of a square that has no answer yet.
         if (set[i] < 0.99) {
@@ -159,13 +161,13 @@ export function Matching({
         // Its answer.
         if (set[i] > 0.01) {
           ctx.globalAlpha = seen[i] * set[i]
-          if (kinds[i] === "x") {
+          if (kind === "x") {
             ctx.strokeStyle = none
             ctx.lineWidth = 1
             box(0.5)
             ctx.stroke()
           } else {
-            ctx.fillStyle = kinds[i] === "h" ? home : office
+            ctx.fillStyle = kind === "h" ? home : office
             box(0)
             ctx.fill()
           }
